@@ -249,7 +249,7 @@ stops all progress.
 | 5 | `expo-callkit-telecom`: a real push shows the call over the lock screen with the app fully closed | A Firebase project, Q3 |
 | 6 | Real SIP: replace `FakeCallService` with `SipCallService` | Q1, Q2, Q4, test extensions |
 | 7 | Real API: sign-up, verification, sign-in, number lookup | The API spec |
-| 8 | Hardening on real networks and real handsets | 6 and 7 |
+| 8 | Hardening on real networks and real handsets. Review the merged manifest and strip permissions we do not use. `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` come from the Expo template, and a voice app should not ship them. | 6 and 7 |
 
 **Sonjog has asked for the GUI first, with working navigation so the flow can be
 understood.** That is steps 0 to 4, and none of them are blocked. Build the

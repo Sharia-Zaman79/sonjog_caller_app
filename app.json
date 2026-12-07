@@ -24,9 +24,6 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    },
     "plugins": [
       "expo-dev-client",
       "@config-plugins/react-native-webrtc",
