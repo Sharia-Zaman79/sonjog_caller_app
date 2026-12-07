@@ -153,13 +153,25 @@ operating system keeps one alive, and a push notification is the only way to bor
 | Incoming-call UI and VoIP push | `expo-callkit-telecom` | Chosen over `react-native-callkeep`. Uses Jetpack `core-telecom`, parses the FCM data message itself, and reports the call to the OS **before JavaScript starts**. Its config plugin handles the manifest, foreground service and FCM service registration at prebuild. Android 8.0+. |
 | Push token | `expo-notifications` or `@react-native-firebase/messaging` | Only to obtain and refresh the device token. `expo-callkit-telecom` handles receiving the call push; it does not obtain tokens or send pushes. |
 | Audio routing | `react-native-incall-manager` | Earpiece vs speaker, proximity sensor, ringtone |
-| Navigation | Expo Router or React Navigation | |
+| Navigation | Expo Router | **Decided.** Routes are files, so `sonjog://incoming` maps to `app/incoming.tsx` with no linking config to keep in sync. See below. |
 | Language | TypeScript, strict | |
 
 **The push payload shape matters.** `expo-callkit-telecom` parses the incoming FCM data
 message itself, but only if the payload matches its documented shape. Read its docs for
 that shape, then give it to the developer so he can pass it to Sonjog — their backend
 has to send exactly that. Getting this agreed early avoids a round trip later.
+
+**Navigation: Expo Router.** Chosen over React Navigation for one reason: opening the
+incoming-call screen cold, from a deep link, with the app fully killed. In Expo Router a
+route is a file, so `sonjog://incoming` maps to `app/incoming.tsx` and there is no
+separate linking config that can drift out of sync with the screens. That is the one
+path that must not break. Two consequences:
+
+- The root `_layout.tsx` runs before every route, including the incoming-call route.
+  It must not check sign-in, fetch data, or depend on anything a push-woken app does not
+  have. Anything placed there runs on the cold-open path too.
+- Renaming or moving `app/incoming.tsx` changes the deep link. Treat that file's path as
+  part of the app's public contract.
 
 **Fallback.** If `expo-callkit-telecom` turns out not to work, `react-native-callkeep`
 also runs under Expo via `@config-plugins/react-native-callkeep`. It is unmaintained and
