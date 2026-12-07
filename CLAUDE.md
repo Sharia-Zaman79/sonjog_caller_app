@@ -151,10 +151,27 @@ operating system keeps one alive, and a push notification is the only way to bor
 | SIP signalling | `jssip` | Pure JavaScript, no native code. Needs `registerGlobals()` from react-native-webrtc before it will run. |
 | Media | `react-native-webrtc` + `@config-plugins/react-native-webrtc` | **Check the plugin's compatibility table** and pin the Expo SDK, webrtc and plugin versions that go together. Mismatched versions break the build. |
 | Incoming-call UI and VoIP push | `expo-callkit-telecom` | Chosen over `react-native-callkeep`. Uses Jetpack `core-telecom`, parses the FCM data message itself, and reports the call to the OS **before JavaScript starts**. Its config plugin handles the manifest, foreground service and FCM service registration at prebuild. Android 8.0+. |
-| Push token | `expo-notifications` or `@react-native-firebase/messaging` | Only to obtain and refresh the device token. `expo-callkit-telecom` handles receiving the call push; it does not obtain tokens or send pushes. |
+| Push token | `expo-callkit-telecom` itself | No separate library for the token. `expo-notifications` comes in only as a build dependency of callkit-telecom. **Never add `@react-native-firebase/messaging`.** See "Push token" below. |
 | Audio routing | `react-native-incall-manager` | Earpiece vs speaker, proximity sensor, ringtone |
 | Navigation | Expo Router | **Decided.** Routes are files, so `sonjog://incoming` maps to `app/incoming.tsx` with no linking config to keep in sync. See below. |
 | Language | TypeScript, strict | |
+
+**Push token.** Evidence below is from `expo-callkit-telecom` 1.0.1.
+
+- *Android gets the FCM token.* "VoIP" in the API names is cross-platform naming, not
+  iOS-only. From its type docs: `useVoIPPushToken`: "on Android it returns an FCM token";
+  `PushTokenType`: "`"FCM"` — Firebase Cloud Messaging (Android)". Call `registerVoIPPush()`
+  once early, then read the token with `useVoIPPushToken()` or `getVoIPPushToken()`.
+- *Refresh.* The update listener is "Fired when the VoIP push token is received or updated
+  after calling `registerVoIPPush`. Also fired if the token is invalidated (with `token`
+  being `undefined`)." Send the token to the backend on every launch and on every update.
+  Treat `undefined` as "no valid token".
+- *Why `expo-notifications` is still installed.* README: "required on Android, where the
+  module's FCM service builds on it". Its FCM service subclasses `expo-notifications`'
+  `ExpoFirebaseMessagingService`, and its Gradle file declares that dependency
+  `compileOnly`, so the app must supply it. Install both together in step 5.
+- *Why never RNFB.* It registers a second FCM service. The plugin's code says: "Having both
+  services registered would cause undefined delivery behaviour."
 
 **The push payload shape matters.** `expo-callkit-telecom` parses the incoming FCM data
 message itself, but only if the payload matches its documented shape. Read its docs for
@@ -242,6 +259,14 @@ native dependency, so it carries the only real uncertainty.
 Transitions come from the navigator, not from separate animation work. Default stack
 transitions plus a modal presentation for the incoming call are enough to show the flow.
 Do not spend days on custom motion.
+
+---
+
+## Known risks
+
+- **Hermes V1 memory regression (confirmed by `expo-doctor`).** SDK 56 ships Hermes V1 250829098.0.10, and every Hermes V1 build up to 250829098.0.15 has a known memory regression. It affects the engine itself, not only reanimated. The fix is in Expo 57.0.9+ / React Native 0.86.2+, but the webrtc plugin's compatibility table stops at SDK 56. If memory problems appear, check this first. See https://expo.dev/changelog/sdk-57#known-regressions.
+- **`expo-callkit-telecom` is young (1.0.1).** Community answers will be few. When it breaks, check its GitHub issues (github.com/mfairley/expo-callkit-telecom/issues) before assuming the mistake is ours. The fallback is still `react-native-callkeep` via `@config-plugins/react-native-callkeep`.
+- **`react-native-incall-manager` is untested on the New Architecture**, according to React Native Directory as reported by `expo-doctor`. If audio routing, speaker or proximity behaves oddly, suspect this library first.
 
 ---
 

@@ -13,7 +13,9 @@
     },
     "android": {
       "package": "net.sonjog",
-      "blockedPermissions": ["android.permission.CAMERA"],
+      "blockedPermissions": [
+        "android.permission.CAMERA"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -27,7 +29,8 @@
     },
     "plugins": [
       "expo-dev-client",
-      "@config-plugins/react-native-webrtc"
+      "@config-plugins/react-native-webrtc",
+      "expo-router"
     ]
   }
 }
