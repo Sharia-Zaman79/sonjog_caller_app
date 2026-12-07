@@ -231,6 +231,13 @@ reason.
     evidence.
 11. **Never hand-edit `AndroidManifest.xml`, Gradle files or the `android/` folder.**
     Prebuild regenerates them. Native config goes through config plugins in `app.json`.
+12. **Unit tests cover only `src/call/transitions.ts`**, the pure call-layer rules. Do not
+    add tests for hooks, screens or UI without asking. Jest's `testMatch` in
+    `package.json` is pinned to that one file on purpose. Run with `npm test`.
+13. **Simulator controls never ship.** Demo-only actions (simulate incoming, scripted
+    outcomes) live on `CallSimulator`, not `CallService`. `callSimulator` in
+    `src/call/index.ts` is `null` whenever the real service is used, and every screen
+    must handle `null`.
 
 ---
 
@@ -242,13 +249,13 @@ stops all progress.
 | Step | What | Blocked by |
 |---|---|---|
 | 0 | Expo project, TypeScript, navigation, **a development build installed on a real phone**, all native libraries added at once so there is one slow rebuild rather than five | — |
-| 1 | `CallService` + `FakeCallService` interfaces, `ApiClient` + `FakeApiClient` | — |
+| 1 | `CallService` + `FakeCallService` + `CallSimulator`, shared rules in `transitions.ts` with unit tests, a temporary test harness screen | — |
 | 2 | Dial pad and outgoing-call screen, driven by the fake service, with the state advancing on timers: calling → ringing → connected → ended | — |
 | 3 | In-call screen: timer, mute, speaker, hang up | — |
 | 4 | **Incoming-call screen as its own cold-openable route**, plus a temporary "simulate incoming call" button so the flow can be demonstrated and tested | — |
 | 5 | `expo-callkit-telecom`: a real push shows the call over the lock screen with the app fully closed | A Firebase project, Q3 |
 | 6 | Real SIP: replace `FakeCallService` with `SipCallService` | Q1, Q2, Q4, test extensions |
-| 7 | Real API: sign-up, verification, sign-in, number lookup | The API spec |
+| 7 | `ApiClient` + `FakeApiClient` built from the API spec, then the real API: sign-up, verification, sign-in, number lookup. Not built earlier, because anything written before the spec arrives would be guesswork. | The API spec |
 | 8 | Hardening on real networks and real handsets. Review the merged manifest and strip permissions we do not use. `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` come from the Expo template, and a voice app should not ship them. | 6 and 7 |
 
 **Sonjog has asked for the GUI first, with working navigation so the flow can be
