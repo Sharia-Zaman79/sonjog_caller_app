@@ -1,0 +1,285 @@
+# Sonjog Call — app-to-app voice calling
+
+## What this is
+
+A mobile app that lets Sonjog's customers call each other by voice over the internet,
+using Sonjog's **existing Asterisk PBX**. The experience should match WhatsApp or
+Messenger calling: dial a number or pick a contact, the other phone rings, both people
+talk.
+
+The phone number is the user's identity **inside Sonjog's PBX**. It is not dialled over
+the public telephone network — it identifies an extension on Sonjog's Asterisk server.
+
+This repository is a rebuild. An earlier front end was built in Flutter and is being
+rebuilt in React Native, because Sonjog's other systems are React and their team has to
+be able to maintain this one. **The architecture is unchanged; only the framework
+differs.**
+
+---
+
+## Status
+
+**Decided**
+
+- **Expo**, not bare React Native. Sonjog chose this.
+- Android first; iOS is a later phase.
+- Sonjog already has a backend. We do **not** build one. They will supply an API
+  specification as a JSON file — not yet received, format not yet seen.
+- Voice only. No chat, video, or file transfer.
+- One developer, working on Windows.
+
+**Open — do not invent answers to these.** If a task needs one of these, say so and stop
+rather than guessing.
+
+| # | Question | What it decides |
+|---|---|---|
+| Q1 | Is WebRTC enabled on Sonjog's Asterisk (`webrtc=yes`, WebSocket transport, DTLS cert)? | If yes, SIP travels over WebSocket and JsSIP works. If no, the whole call layer changes. |
+| Q2 | Does the backend return SIP credentials to the app at sign-in? | How the app registers with the PBX at all. |
+| Q3 | Does Sonjog's backend already send FCM push for incoming calls, and in what payload shape? | The payload shape matters — see the push section below. |
+| Q4 | Is there a TURN relay, or may we deploy one? | Whether calls on mobile data carry audio. |
+| Q5 | May we add a hook to the Asterisk dialplan? | Whether a closed app can be woken at all. |
+| Q6 | What does "one million" mean — registered users or simultaneous calls? | Nothing in the app, but do not let anyone commit to a number. |
+
+---
+
+## The single most important rule about Expo
+
+**This app cannot run in Expo Go. Ever.**
+
+It needs `react-native-webrtc` and native calling APIs, and Expo Go contains neither.
+Development happens in a **development build** (`expo-dev-client`) installed on a real
+phone.
+
+If something native does not appear to work, the first question is always: are we
+running a development build, or did someone fall back to Expo Go?
+
+Other consequences:
+
+- Run `npx expo prebuild --clean` after changing any config plugin.
+- Native config goes in `app.json` / `app.config.js` through config plugins, **not** by
+  hand-editing `AndroidManifest.xml` or Gradle files. Those are regenerated and your
+  edits will be lost.
+- An emulator is not enough for calling. Test on a real device, on real mobile data.
+
+---
+
+## Who uses it
+
+Sonjog customers, on Android phones. They sign up **inside the app**; there is no web
+portal and no admin console in this release. Both parties on a call need the app.
+
+---
+
+## Requirements — confirmed
+
+1. App-to-app voice calling, over the internet.
+2. Find someone by dialling a number **or** picking from the phone's contact list.
+3. Sign-up happens in the app.
+4. **The phone must ring when the app is closed, backgrounded, or the screen is locked.**
+   This is the core requirement, not a nice-to-have. Sonjog asked for this first.
+5. Android only for now.
+
+---
+
+## Architecture
+
+```
+  Mobile app  ──HTTPS──>  Sonjog backend  ──provisions──>  Asterisk PBX
+      │                         │                               ▲
+      │                         └──> Google FCM ──> wakes ───────┘
+      │                                              the app
+      └──────────── SIP over WebSocket ──────────────────────────┘
+
+  Voice (encrypted RTP) travels phone-to-phone, or via a TURN relay.
+  It does not pass through Sonjog's servers when a direct path exists.
+```
+
+**The one sentence that explains everything:**
+the backend knows **who** a customer is; the PBX knows **where** they can be reached
+right now.
+
+| Part | Owner | Does |
+|---|---|---|
+| Mobile app | This repo | Screens, PBX registration, call setup, audio |
+| Sonjog backend | Exists | Accounts, number lookup, issues PBX credentials, holds device push tokens, sends push |
+| Asterisk PBX | Exists | Routes calls, knows which devices are reachable now |
+| Google FCM | Google | Wakes a closed app so it can receive a call |
+| TURN relay | To be provisioned | Forwards audio when the two phones cannot reach each other |
+
+**The app never touches Asterisk's admin interface.** Creating extensions and looking up
+users both go through the backend, so that decompiling the app does not hand someone
+control of the PBX.
+
+---
+
+## The four flows
+
+**Sign-up.** The app sends the phone number to the backend, the backend verifies it, and
+returns the credentials the app needs to register with the PBX. The app stores them in
+secure storage and registers.
+
+**Outgoing call.** The app asks the PBX to connect it to a number. The PBX finds that
+customer's device and delivers the call. Audio then flows between the two phones.
+
+**Incoming call, app open.** A live registration already exists, so the PBX delivers the
+call immediately. The phone rings in about a second.
+
+**Incoming call, app closed.** The hard one:
+
+1. Caller's app asks the PBX to place the call.
+2. The PBX finds **no contact** for the callee — the app is asleep, its registration has
+   lapsed, there is nowhere to send the call.
+3. A dialplan hook tells the backend: wake this user.
+4. The backend sends a **data-only, high-priority** FCM push with a short expiry.
+5. The OS wakes the app. The app registers with the PBX.
+6. The PBX, which has been polling for a contact since step 3, now finds one and
+   delivers the call.
+7. The phone rings.
+
+Two to five seconds end to end. WhatsApp is the same, for the same reason.
+
+**Why push is not optional:** a closed app holds no connection of its own. Only the
+operating system keeps one alive, and a push notification is the only way to borrow it.
+
+---
+
+## Technology
+
+| Need | Package | Notes |
+|---|---|---|
+| Framework | `expo` + `expo-dev-client` | Development builds only. Never Expo Go. |
+| SIP signalling | `jssip` | Pure JavaScript, no native code. Needs `registerGlobals()` from react-native-webrtc before it will run. |
+| Media | `react-native-webrtc` + `@config-plugins/react-native-webrtc` | **Check the plugin's compatibility table** and pin the Expo SDK, webrtc and plugin versions that go together. Mismatched versions break the build. |
+| Incoming-call UI and VoIP push | `expo-callkit-telecom` | Chosen over `react-native-callkeep`. Uses Jetpack `core-telecom`, parses the FCM data message itself, and reports the call to the OS **before JavaScript starts**. Its config plugin handles the manifest, foreground service and FCM service registration at prebuild. Android 8.0+. |
+| Push token | `expo-notifications` or `@react-native-firebase/messaging` | Only to obtain and refresh the device token. `expo-callkit-telecom` handles receiving the call push; it does not obtain tokens or send pushes. |
+| Audio routing | `react-native-incall-manager` | Earpiece vs speaker, proximity sensor, ringtone |
+| Navigation | Expo Router or React Navigation | |
+| Language | TypeScript, strict | |
+
+**The push payload shape matters.** `expo-callkit-telecom` parses the incoming FCM data
+message itself, but only if the payload matches its documented shape. Read its docs for
+that shape, then give it to the developer so he can pass it to Sonjog — their backend
+has to send exactly that. Getting this agreed early avoids a round trip later.
+
+**Fallback.** If `expo-callkit-telecom` turns out not to work, `react-native-callkeep`
+also runs under Expo via `@config-plugins/react-native-callkeep`. It is unmaintained and
+uses the older Android API, so it is the second choice, not the first — but the project
+is not trapped.
+
+Do not swap any of these for an alternative without asking. Each was chosen for a
+reason.
+
+---
+
+## Hard rules
+
+1. **Never hardcode SIP credentials.** They come from the backend at sign-in and live in
+   secure storage. Nothing secret in git.
+2. **Never hardcode the SIP server address.** It comes from config or from the backend,
+   so servers can be moved or sharded without an app update.
+3. **Keep call logic out of the UI.** An abstract `CallService` owns registration state,
+   call state, mute and speaker. A `FakeCallService` drives the UI on timers today; a
+   `SipCallService` replaces it later **with no screen changes**. No screen imports a
+   SIP or WebRTC package — if one does, the design has been broken.
+4. **Mirror that for the backend.** An `ApiClient` interface with a `FakeApiClient`
+   holding sample data, so screens work before the API is reachable.
+5. **Call state is one enum, and `ended` carries a reason.** Declined, busy, network
+   lost, not a customer, finished normally — each produces a different message.
+   Scattered booleans cannot express this, and adding the reason later means touching
+   every path that ends a call.
+6. **Registration state is separate from call state**, with its own enum:
+   unregistered, registering, registered, failed, retrying.
+7. **The incoming-call screen is its own route that can be opened cold**, with the
+   caller's number passed in as a parameter. It must not assume any other screen ran
+   first — when a push wakes the app, none did.
+8. **Nothing that runs on a push may depend on app state.** When a push wakes a closed
+   app there is no store, no context, nothing in memory. Work from the push payload
+   alone. Code that assumes the app was already running fails here, and only here —
+   which is exactly the case the product depends on.
+9. **Pin every version.** No floating ranges. The Expo SDK, webrtc and config plugin
+   versions must match the compatibility table.
+10. **Log SIP verbosely in debug builds.** When a call fails, the SIP trace is the only
+    evidence.
+11. **Never hand-edit `AndroidManifest.xml`, Gradle files or the `android/` folder.**
+    Prebuild regenerates them. Native config goes through config plugins in `app.json`.
+
+---
+
+## Build order
+
+Work in this order. The early steps depend on nobody else, so waiting on Sonjog never
+stops all progress.
+
+| Step | What | Blocked by |
+|---|---|---|
+| 0 | Expo project, TypeScript, navigation, **a development build installed on a real phone**, all native libraries added at once so there is one slow rebuild rather than five | — |
+| 1 | `CallService` + `FakeCallService` interfaces, `ApiClient` + `FakeApiClient` | — |
+| 2 | Dial pad and outgoing-call screen, driven by the fake service, with the state advancing on timers: calling → ringing → connected → ended | — |
+| 3 | In-call screen: timer, mute, speaker, hang up | — |
+| 4 | **Incoming-call screen as its own cold-openable route**, plus a temporary "simulate incoming call" button so the flow can be demonstrated and tested | — |
+| 5 | `expo-callkit-telecom`: a real push shows the call over the lock screen with the app fully closed | A Firebase project, Q3 |
+| 6 | Real SIP: replace `FakeCallService` with `SipCallService` | Q1, Q2, Q4, test extensions |
+| 7 | Real API: sign-up, verification, sign-in, number lookup | The API spec |
+| 8 | Hardening on real networks and real handsets | 6 and 7 |
+
+**Sonjog has asked for the GUI first, with working navigation so the flow can be
+understood.** That is steps 0 to 4, and none of them are blocked. Build the
+incoming-call screen (step 4) before polishing anything — it is the one screen with a
+native dependency, so it carries the only real uncertainty.
+
+Transitions come from the navigator, not from separate animation work. Default stack
+transitions plus a modal presentation for the incoming call are enough to show the flow.
+Do not spend days on custom motion.
+
+---
+
+## Debugging rules worth knowing in advance
+
+**If the call connects and nobody hears anything, it is never SIP.** Signalling and
+audio travel separately. The SIP log will look perfect. The problem is the media path,
+and almost always a missing or unreachable relay.
+
+**Bangladeshi mobile operators use CGNAT**, so two phones on mobile data usually cannot
+reach each other directly. A TURN relay is effectively mandatory, not an optimisation.
+Test on real mobile data, never on office Wi-Fi — Wi-Fi hides this entirely.
+
+**SIP response codes**
+
+| Code | Means | Usually |
+|---|---|---|
+| 401 / 407 | Credentials requested | Normal, every registration is challenged once |
+| 403 | Rejected | Wrong password, or the extension was removed |
+| 404 | No such extension | Not a Sonjog customer |
+| 408 | Timeout | PBX unreachable |
+| 480 | Exists but not registered | **The app is asleep.** Should trigger the wake-up, not a failure |
+| 486 | Busy | |
+| 488 | No common codec | A configuration fault, not a network one |
+| 503 | Server error | |
+| 603 | Declined | The callee pressed decline |
+
+**Device push tokens rotate** on reinstall, data clear, or restore from backup, and a
+stale token fails **silently** — no error, the push simply never arrives. Send the token
+to the backend on every launch and on refresh.
+
+**Force-stop defeats push entirely.** If a user force-stops the app from Android
+settings, no push reaches it until they open it again. No app can work around this.
+Swiping from recents is fine; settings-level force-stop is not. Do not spend time trying
+to fix it.
+
+---
+
+## Working with this developer
+
+- **He is on Windows, working alone, and this is a production project for his employer.**
+  Treat mistakes as costly.
+- **Small steps.** One screen or one capability per task, then he runs it on a real
+  phone. Do not generate large amounts of code that has not been run — errors compound
+  silently and become impossible to locate.
+- **End each step by saying how to test it on a device**, with the exact command where
+  one applies.
+- **He verifies; you cannot.** You cannot see the screen, press buttons, or hear audio.
+  Never report something as working — report it as written, and say what to check.
+- **Explain in a Bangla–English mix**: technical terms in English, the explanation in
+  Bangla.
+- **Do not agree by default.** If he proposes something and there is a simpler or safer
+  way, say so plainly and give the reason.

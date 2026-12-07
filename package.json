@@ -1,0 +1,27 @@
+{
+  "name": "sonjog_caller_app",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@config-plugins/react-native-webrtc": "15.0.1",
+    "expo": "56.0.24",
+    "expo-dev-client": "56.0.28",
+    "expo-status-bar": "56.0.4",
+    "jssip": "3.14.0",
+    "react": "19.2.3",
+    "react-native": "0.85.3",
+    "react-native-incall-manager": "4.3.0",
+    "react-native-webrtc": "124.0.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "typescript": "6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web"
+  },
+  "private": true
+}
