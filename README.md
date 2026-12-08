@@ -24,6 +24,8 @@ connected over USB with USB debugging enabled:
 npx expo run:android
 ```
 
+After that first build, run `npm run phone` for daily work: it re-creates the USB port forward to Metro (`adb reverse tcp:8081 tcp:8081`, lost whenever the cable is unplugged) and opens the app on the phone.
+
 ## Version pinning
 
 Every dependency is pinned to an exact version. Expo SDK, `react-native-webrtc` and
