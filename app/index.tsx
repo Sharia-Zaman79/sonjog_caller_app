@@ -5,7 +5,7 @@
  * not a design. It talks only to useCallService(); it does not know the fake exists.
  */
 import { StatusBar } from 'expo-status-bar';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,6 +16,7 @@ import { formatDuration, useCallDuration } from '../src/call/useCallDuration';
 const OUTCOMES: readonly RemoteEndReason[] = [
   'busy',
   'unreachable',
+  'noAnswer',
   'notACustomer',
   'declined',
   'networkLost',
@@ -43,10 +44,15 @@ export default function CallHarness() {
     setNextOutcomeLabel(reason);
   };
 
-  const dial = () => {
-    actions.dial(number);
-    setNextOutcomeLabel(null); // the fake uses a scripted outcome once
-  };
+  // The fake uses a scripted outcome once, on the next outgoing call that actually starts.
+  // Clear the label only then: an ignored Dial (e.g. not registered) must not reset it.
+  const callId = call?.id;
+  const isOutgoing = call?.direction === 'outgoing';
+  useEffect(() => {
+    if (callId !== undefined && isOutgoing) setNextOutcomeLabel(null);
+  }, [callId, isOutgoing]);
+
+  const dial = () => actions.dial(number);
 
   return (
     <SafeAreaView style={styles.root}>

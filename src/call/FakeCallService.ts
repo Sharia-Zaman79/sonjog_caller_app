@@ -44,6 +44,14 @@ export const FAKE_TIMINGS = {
   answer: 3_000,
   /** connected → ended, for a scripted `networkLost` or `failed`. */
   remoteEnd: 2_000,
+  /**
+   * ringing → ended (`noAnswer`) when nobody answers, for outgoing and incoming calls.
+   *
+   * The real ring timeout is set by Asterisk's dialplan, not by this app. This value
+   * only mirrors what the PBX is expected to do (30 s for now), so the fake behaves
+   * like the real thing. If Sonjog's dialplan uses a different value, change it here.
+   */
+  ringTimeout: 30_000,
 } as const;
 
 /** Outcomes that fail before the callee's phone rings. */
@@ -89,6 +97,8 @@ export class FakeCallService implements CallService, CallSimulator {
       this.ignored('register', `already ${from}`);
       return;
     }
+    // A new attempt replaces any pending one, e.g. the automatic retry after `failed`.
+    this.clearTimers(this.registrationTimers);
     if (!this.setRegistration('registering')) return;
 
     const shouldFail = this.failRegistrationOnce;
@@ -99,9 +109,9 @@ export class FakeCallService implements CallService, CallSimulator {
         this.setRegistration('registered');
         return;
       }
-      this.setRegistration('failed', { cause: 'simulated failure' });
+      if (!this.setRegistration('failed', { cause: 'simulated failure' })) return;
       this.afterRegistration(FAKE_TIMINGS.retry, () => {
-        this.setRegistration('retrying');
+        if (!this.setRegistration('retrying')) return;
         this.afterRegistration(FAKE_TIMINGS.retry, () => this.setRegistration('registered'));
       });
     });
@@ -208,6 +218,7 @@ export class FakeCallService implements CallService, CallSimulator {
     this.clearEndedIfPresent();
     const call = this.newCall(number, 'incoming');
     this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming' });
+    this.startRingTimeout(call.id);
   };
 
   simulateEnd = (reason: RemoteEndReason): void => {
@@ -249,6 +260,9 @@ export class FakeCallService implements CallService, CallSimulator {
         return;
       }
       this.toRinging();
+      this.startRingTimeout(callId);
+      // Nobody answers: let the ring timeout end the call.
+      if (outcome === 'noAnswer') return;
       this.afterCall(callId, FAKE_TIMINGS.answer, () => {
         if (outcome === 'declined') {
           this.endCall('declined');
@@ -259,6 +273,13 @@ export class FakeCallService implements CallService, CallSimulator {
           this.afterCall(callId, FAKE_TIMINGS.remoteEnd, () => this.endCall(outcome));
         }
       });
+    });
+  }
+
+  /** Ends the call as `noAnswer` if it is still ringing when the timeout fires. */
+  private startRingTimeout(callId: string): void {
+    this.afterCall(callId, FAKE_TIMINGS.ringTimeout, () => {
+      if (this.snapshot.callState === 'ringing') this.endCall('noAnswer');
     });
   }
 

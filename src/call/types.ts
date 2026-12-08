@@ -18,11 +18,20 @@ export type RegistrationState =
  */
 export type CallState = 'idle' | 'calling' | 'ringing' | 'connected' | 'ended';
 
-/** Why a call ended. Every ended call carries exactly one of these. */
+/**
+ * Why a call ended. Every ended call carries exactly one of these. Nine reasons,
+ * each shown to the user differently.
+ *
+ * `unreachable` and `noAnswer` stay separate on purpose: "could not be woken at all"
+ * versus "rang but nobody picked up". Repeated `unreachable` also signals that the
+ * push wake-up chain is broken. Which SIP response maps to which is decided at step 6,
+ * against Sonjog's dialplan.
+ */
 export type CallEndReason =
   | 'declined' // the callee rejected the call (SIP 603), or we declined an incoming call
   | 'busy' // the callee is on another call (SIP 486)
-  | 'unreachable' // the callee exists but could not be reached (SIP 480, 408)
+  | 'unreachable' // the callee exists but its phone could not be reached or woken
+  | 'noAnswer' // the phone rang until the ring timeout and nobody answered
   | 'notACustomer' // no such Sonjog number (SIP 404)
   | 'networkLost' // our connection dropped during the call
   | 'cancelled' // the caller hung up before the call connected

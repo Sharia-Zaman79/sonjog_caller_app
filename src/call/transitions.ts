@@ -50,7 +50,12 @@ export function canDial(s: CallSnapshot): boolean {
   return s.registrationState === 'registered' && isLineFree(s);
 }
 
-/** An incoming call can only arrive while registered and with a free line. */
+/**
+ * An incoming call can only arrive while registered and with a free line.
+ *
+ * No call waiting in the first release: a second call during an active one is
+ * refused, and its caller sees `busy`. SipCallService answers such an INVITE with 486.
+ */
 export function canReceiveIncoming(s: CallSnapshot): boolean {
   return s.registrationState === 'registered' && isLineFree(s);
 }

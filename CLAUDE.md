@@ -79,6 +79,20 @@ portal and no admin console in this release. Both parties on a call need the app
    This is the core requirement, not a nice-to-have. Sonjog asked for this first.
 5. Android only for now.
 
+### Call behaviour — decided
+
+| Topic | Decision |
+|---|---|
+| No answer | Ring timeout 30 s, ends as `noAnswer`. The real timeout is set by Asterisk's dialplan; the app only mirrors it (`FAKE_TIMINGS.ringTimeout`). |
+| End reasons | Nine: declined, busy, unreachable, noAnswer, notACustomer, networkLost, cancelled, hungUp, failed. `unreachable` (could not be woken) and `noAnswer` (rang, nobody picked up) stay separate: repeated `unreachable` means the push chain is broken. |
+| Call while on a call | Busy only. No call waiting in the first release. |
+| Hold | Later. |
+| DTMF / in-call keypad | Not now. App-to-app has no IVR. |
+| Call history | First release, stored on the phone only, no backend dependency. Not yet scheduled in the build order; ask before choosing a storage library. |
+| Bluetooth audio | Step 6, when real audio exists. Testing it against the fake proves nothing. |
+| Number format | **Open, asked Sonjog.** When built, normalisation lives in **one** clearly named function, used everywhere a number is dialled or compared, so their answer changes one place. |
+| One number on several phones | **Open, asked Sonjog.** A PBX setting (ring all contacts); the app does nothing different. Not a blocker. |
+
 ---
 
 ## Architecture
