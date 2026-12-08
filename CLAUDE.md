@@ -86,6 +86,9 @@ portal and no admin console in this release. Both parties on a call need the app
 | No answer | Ring timeout 30 s, ends as `noAnswer`. The real timeout is set by Asterisk's dialplan; the app only mirrors it (`FAKE_TIMINGS.ringTimeout`). |
 | End reasons | Nine: declined, busy, unreachable, noAnswer, notACustomer, networkLost, cancelled, hungUp, failed. `unreachable` (could not be woken) and `noAnswer` (rang, nobody picked up) stay separate: repeated `unreachable` means the push chain is broken. |
 | Call while on a call | Busy only. No call waiting in the first release. |
+| Registration lost during a call | The call continues. A SIP dialog survives loss of registration; ending calls on every network blip would make the app unusable. |
+| Sign-out during a call | Explicit sign-out ends the active call **first**, then unregisters. Unlike a network blip. Step 7. |
+| Showing registration state | **Dial pad only**, where it answers "can people reach me". Never on the outgoing, in-call or incoming screens: during a call it is irrelevant, and "retrying" would make a healthy call look like it is dropping. |
 | Hold | Later. |
 | DTMF / in-call keypad | Not now. App-to-app has no IVR. |
 | Call history | First release, stored on the phone only, no backend dependency. Not yet scheduled in the build order; ask before choosing a storage library. |
