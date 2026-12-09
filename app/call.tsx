@@ -1,30 +1,50 @@
 /**
- * Call screen. Outgoing calls today; at step 3 mute and speaker join this same screen,
- * so a call never switches routes at the moment it connects. Incoming calls ring on
+ * Call screen: status, timer, mute, speaker and end call. One route for the whole call,
+ * so the screen never switches at the moment a call connects. Incoming calls ring on
  * their own cold-openable route (app/incoming.tsx, step 4) and come here once answered.
  *
  * Talks only to useCallService(). Never shows registration state: during a call it is
  * irrelevant, and "Reconnecting…" would make a healthy call look like it is dropping.
+ *
+ * Mute and speaker only show and change the service's flags. Moving real audio (earpiece
+ * versus speaker, microphone on or off) is the service's job and arrives with
+ * SipCallService at step 6. Nothing here pretends to route audio.
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCallService } from '../src/call/CallServiceProvider';
+import { canSetMuted, canSetSpeaker } from '../src/call/transitions';
 import type { Call, CallState } from '../src/call/types';
 import { formatDuration, useCallDuration } from '../src/call/useCallDuration';
 import { strings } from '../src/i18n/strings';
-import { colors, sizes, spacing, typography } from '../src/theme/theme';
+import { colors, radius, sizes, spacing, typography } from '../src/theme/theme';
+import { CallToggle } from '../src/ui/CallToggle';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
 
 /** How long the end reason stays on screen before returning to the dial pad. */
 const ENDED_DISPLAY_MS = 2_000;
 
+/** Keep-awake tag for an active call, so it never clashes with another holder. */
+const KEEP_AWAKE_TAG = 'sonjog-active-call';
+
+/**
+ * Keeps the screen on while mounted. Rendered only during an active call, so the lock
+ * is released automatically the moment the call ends or the screen closes.
+ */
+function KeepScreenOn() {
+  useKeepAwake(KEEP_AWAKE_TAG);
+  return null;
+}
+
 export default function CallScreen() {
   const router = useRouter();
-  const { callState, call, actions } = useCallService();
+  const callService = useCallService();
+  const { callState, call, isMuted, isSpeaker, actions } = callService;
 
   // Remember the last call, so the screen keeps its content while it animates away
   // after the service has already returned to idle.
@@ -83,6 +103,7 @@ export default function CallScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      {isActive && <KeepScreenOn />}
       <View style={styles.top}>
         <Text style={styles.kind}>{strings.call.kind}</Text>
 
@@ -108,10 +129,41 @@ export default function CallScreen() {
             </Text>
           )}
         </View>
+
+        {/* Where the eyes already are (number, timer): muted must be obvious at a glance. */}
+        <View accessibilityLiveRegion="polite">
+          {isMuted && (
+            <View style={styles.mutedBadge}>
+              <MaterialIcons name="mic-off" size={sizes.badgeIcon} color={colors.textOnColor} />
+              <Text style={styles.mutedBadgeText}>{strings.call.mutedBadge}</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Hidden, not removed, once the call ends: the layout must not jump. */}
       <View style={[styles.bottom, !isActive && styles.hidden]}>
+        {/* Always shown while active, so nothing moves when the call connects. */}
+        <View style={styles.toggles}>
+          <CallToggle
+            label={strings.call.mute}
+            iconOff="mic"
+            iconOn="mic-off"
+            value={isMuted}
+            onChange={actions.setMuted}
+            disabled={!canSetMuted(callService)}
+            accessibilityHint={canSetMuted(callService) ? undefined : strings.call.muteUnavailableHint}
+          />
+          <CallToggle
+            label={strings.call.speaker}
+            iconOff="volume-down"
+            iconOn="volume-up"
+            value={isSpeaker}
+            onChange={actions.setSpeaker}
+            disabled={!canSetSpeaker(callService)}
+          />
+        </View>
+
         <RoundActionButton
           icon="call-end"
           color={colors.hangUpRed}
@@ -185,10 +237,29 @@ const styles = StyleSheet.create({
     ...typography.timer,
     color: colors.textSecondary,
   },
+  mutedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.toggleOn,
+  },
+  mutedBadgeText: {
+    ...typography.label,
+    color: colors.textOnColor,
+  },
   bottom: {
     alignItems: 'center',
     gap: spacing.sm,
     paddingBottom: spacing.xxxl,
+  },
+  toggles: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.xxxl,
+    marginBottom: spacing.xxl - spacing.sm,
   },
   hidden: {
     opacity: 0,

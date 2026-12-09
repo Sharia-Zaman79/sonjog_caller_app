@@ -50,6 +50,15 @@ export const colors = {
   statusError: '#DC2626',
   statusOff: '#A1A1AA',
 
+  /**
+   * In-call toggles (mute, speaker). "On" is an inverted, filled circle, not a shade
+   * of "off": a glance must tell muted from unmuted. Icon on it: 17.7:1.
+   */
+  toggleOff: '#F4F4F5',
+  toggleOffPressed: '#E4E4E7',
+  toggleOn: '#18181B',
+  toggleOnPressed: '#3F3F46',
+
   /** Demo section background: muted, so it never reads as part of the product. */
   demoSurface: '#FAFAFA',
   /** Dims the screen behind a bottom sheet. */
@@ -66,6 +75,9 @@ export const spacing = {
   xxl: 32,
   xxxl: 48,
 } as const;
+
+/** Opacity of a control that exists but cannot be used yet. */
+export const disabledOpacity = 0.4;
 
 export const radius = {
   sm: 8,
@@ -91,6 +103,11 @@ export const sizes = {
   /** Backspace button. */
   secondaryButton: 56,
   secondaryIcon: 28,
+  /** Mute and speaker toggles. */
+  toggleButton: 64,
+  toggleIcon: 28,
+  /** Icon inside the "Muted" badge. */
+  badgeIcon: 16,
   avatar: 112,
   avatarIcon: 56,
   statusDot: 10,

@@ -55,6 +55,13 @@ export const strings = {
     calling: 'Connecting…',
     ringing: 'Ringing…',
     hangUp: 'End call',
+    /** Toggle names. They stay the same in both states; the state is shown by the button itself. */
+    mute: 'Mute',
+    speaker: 'Speaker',
+    /** Badge under the timer while the microphone is off. */
+    mutedBadge: 'Muted',
+    /** Screen-reader hint on Mute before the call connects. */
+    muteUnavailableHint: 'Available once the call connects',
     /** Screen-reader text for the running timer. */
     durationLabel: (duration: string) => `Call duration ${duration}`,
   },
