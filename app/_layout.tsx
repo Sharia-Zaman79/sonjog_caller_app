@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 
 import { callService, callSimulator } from '../src/call';
 import { CallServiceProvider } from '../src/call/CallServiceProvider';
@@ -14,7 +15,11 @@ import { CallServiceProvider } from '../src/call/CallServiceProvider';
 export default function RootLayout() {
   return (
     <CallServiceProvider service={callService} simulator={callSimulator}>
-      <Stack screenOptions={{ headerShown: false }} />
+      <StatusBar style="dark" />
+      <Stack screenOptions={{ headerShown: false }}>
+        {/* An active call is ended with the End call button, never by a swipe. */}
+        <Stack.Screen name="call" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
+      </Stack>
     </CallServiceProvider>
   );
 }

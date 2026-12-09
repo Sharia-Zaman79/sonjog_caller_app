@@ -1,0 +1,104 @@
+/**
+ * Every string a user can see or hear (including screen-reader labels), in one place.
+ *
+ * When Bangla is added, this object becomes one of two translations behind the same
+ * `Strings` type, and no screen changes. Strings that contain a value are functions,
+ * so a translation can put the value wherever its grammar needs it.
+ *
+ * Maps keyed by an enum are typed `Record<Enum, string>`: adding a new end reason or
+ * registration state fails to compile until it has a message here. The user never
+ * sees an enum name.
+ */
+import type { CallEndReason, RegistrationState, RemoteEndReason } from '../call/types';
+
+/** A scripted outcome in the demo tool: a remote end reason, or a normal connected call. */
+export type DemoOutcome = RemoteEndReason | 'connects';
+
+export const strings = {
+  appName: 'Sonjog Call',
+
+  dialPad: {
+    placeholder: 'Enter a number',
+    callButton: 'Call',
+    backspace: 'Delete',
+    backspaceHint: 'Long press to clear the number',
+    zeroHint: 'Long press for plus',
+    /** Screen-reader names for the keys. */
+    keyLabels: {
+      '0': 'Zero',
+      '1': 'One',
+      '2': 'Two',
+      '3': 'Three',
+      '4': 'Four',
+      '5': 'Five',
+      '6': 'Six',
+      '7': 'Seven',
+      '8': 'Eight',
+      '9': 'Nine',
+      '*': 'Star',
+      '#': 'Hash',
+    } as const,
+  },
+
+  /** Registration indicator on the dial pad: answers "can people reach me right now". */
+  registration: {
+    registered: 'Ready',
+    registering: 'Connecting…',
+    retrying: 'Reconnecting…',
+    failed: "Can't connect",
+    unregistered: 'Offline',
+  } satisfies Record<RegistrationState, string>,
+
+  call: {
+    /** Small line above the avatar: this is an app-to-app call, not a phone-network call. */
+    kind: 'Sonjog call',
+    calling: 'Connecting…',
+    ringing: 'Ringing…',
+    hangUp: 'End call',
+    /** Screen-reader text for the running timer. */
+    durationLabel: (duration: string) => `Call duration ${duration}`,
+  },
+
+  /** Shown for about two seconds when a call ends. One plain sentence per reason. */
+  endReason: {
+    hungUp: 'Call ended',
+    cancelled: 'Call cancelled',
+    declined: 'Call declined',
+    busy: 'Busy on another call',
+    noAnswer: 'No answer',
+    unreachable: "Couldn't reach this phone. It may be off or offline.",
+    notACustomer: "This number isn't on Sonjog",
+    networkLost: 'Call dropped. Connection lost.',
+    failed: 'Call failed. Please try again.',
+  } satisfies Record<CallEndReason, string>,
+
+  /** A call that connected and then ended normally also shows how long it lasted. */
+  endedWithDuration: (message: string, duration: string) => `${message} · ${duration}`,
+
+  /**
+   * Demo tool. Visible only with the fake service; never part of the product.
+   * Worded so nobody watching a screen share mistakes it for a feature.
+   */
+  demo: {
+    title: 'Demo tool · not part of the app',
+    open: 'Open demo tool',
+    close: 'Close demo tool',
+    /** Shown on the demo bar while a non-default outcome is scripted. */
+    nextCallSummary: (outcome: string) => `Next call: ${outcome}`,
+    nextCallHeading: 'Next call ends with',
+    registrationHeading: 'Connection',
+    failNextRegistration: 'Fail next connection',
+    goOffline: 'Go offline',
+    reconnect: 'Reconnect',
+    outcomes: {
+      connects: 'Connects normally',
+      declined: 'Declined',
+      busy: 'Busy',
+      unreachable: 'Unreachable',
+      noAnswer: 'No answer (30 s)',
+      notACustomer: 'Not a customer',
+      networkLost: 'Network lost',
+      failed: 'Failed',
+    } satisfies Record<DemoOutcome, string>,
+  },
+} as const;

@@ -1,0 +1,201 @@
+/**
+ * Call screen. Outgoing calls today; at step 3 mute and speaker join this same screen,
+ * so a call never switches routes at the moment it connects. Incoming calls ring on
+ * their own cold-openable route (app/incoming.tsx, step 4) and come here once answered.
+ *
+ * Talks only to useCallService(). Never shows registration state: during a call it is
+ * irrelevant, and "Reconnecting…" would make a healthy call look like it is dropping.
+ */
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { useCallService } from '../src/call/CallServiceProvider';
+import type { Call, CallState } from '../src/call/types';
+import { formatDuration, useCallDuration } from '../src/call/useCallDuration';
+import { strings } from '../src/i18n/strings';
+import { colors, sizes, spacing, typography } from '../src/theme/theme';
+import { RoundActionButton } from '../src/ui/RoundActionButton';
+
+/** How long the end reason stays on screen before returning to the dial pad. */
+const ENDED_DISPLAY_MS = 2_000;
+
+export default function CallScreen() {
+  const router = useRouter();
+  const { callState, call, actions } = useCallService();
+
+  // Remember the last call, so the screen keeps its content while it animates away
+  // after the service has already returned to idle.
+  const lastCall = useRef<Call | null>(call);
+  if (call !== null) lastCall.current = call;
+  const shown = lastCall.current;
+
+  const leaving = useRef(false);
+  const leave = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+
+  /** Close the screen and release the ended call, so the dial pad starts clean. */
+  const finish = useCallback(() => {
+    leave();
+    actions.clearEndedCall();
+  }, [leave, actions]);
+
+  // Opened with no call at all (a stray deep link, a fast refresh): nothing to show.
+  useEffect(() => {
+    if (callState === 'idle') leave();
+  }, [callState, leave]);
+
+  // On end, show the reason for ENDED_DISPLAY_MS, then return to the dial pad.
+  // Keyed on the call id, so a new state never restarts the countdown for the same call.
+  const endedCallId = callState === 'ended' ? call.id : null;
+  useEffect(() => {
+    if (endedCallId === null) return;
+    const timer = setTimeout(finish, ENDED_DISPLAY_MS);
+    return () => clearTimeout(timer);
+  }, [endedCallId, finish]);
+
+  // Android back: an active call is ended only with the End call button, so back does
+  // nothing (there is no minimised-call banner yet). Once ended, back leaves at once.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (callState === 'idle') return false;
+      if (callState === 'ended') finish();
+      return true;
+    });
+    return () => sub.remove();
+  }, [callState, finish]);
+
+  const seconds = useCallDuration(
+    shown?.connectedAt ?? null,
+    shown !== null && shown.endReason !== null ? shown.endedAt : null,
+  );
+
+  if (shown === null) return <SafeAreaView style={styles.screen} />;
+
+  const isActive = callState === 'calling' || callState === 'ringing' || callState === 'connected';
+  const duration = formatDuration(seconds);
+
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <View style={styles.top}>
+        <Text style={styles.kind}>{strings.call.kind}</Text>
+
+        <View style={styles.avatar}>
+          <MaterialIcons name="person" size={sizes.avatarIcon} color={colors.accent} />
+        </View>
+
+        <Text style={styles.number} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          {shown.number}
+        </Text>
+
+        <View style={styles.statusArea} accessibilityLiveRegion="polite">
+          {callState === 'connected' ? (
+            <Text style={styles.timer} accessibilityLabel={strings.call.durationLabel(duration)}>
+              {duration}
+            </Text>
+          ) : (
+            <Text
+              style={[styles.status, callState === 'ended' && styles.statusEnded]}
+              textBreakStrategy="balanced"
+            >
+              {statusText(callState, shown, duration)}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      {/* Hidden, not removed, once the call ends: the layout must not jump. */}
+      <View style={[styles.bottom, !isActive && styles.hidden]}>
+        <RoundActionButton
+          icon="call-end"
+          color={colors.hangUpRed}
+          pressedColor={colors.hangUpRedPressed}
+          accessibilityLabel={strings.call.hangUp}
+          onPress={actions.hangUp}
+        />
+        <Text style={styles.hangUpLabel}>{strings.call.hangUp}</Text>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+/** The words under the number, for every state except connected (which shows the timer). */
+function statusText(callState: CallState, call: Call, duration: string): string {
+  if (call.endReason !== null) {
+    const message = strings.endReason[call.endReason];
+    return call.endReason === 'hungUp' && call.connectedAt !== null
+      ? strings.endedWithDuration(message, duration)
+      : message;
+  }
+  return callState === 'ringing' ? strings.call.ringing : strings.call.calling;
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  top: {
+    flex: 1,
+    alignItems: 'center',
+    paddingTop: spacing.xxxl,
+    paddingHorizontal: spacing.xl,
+  },
+  kind: {
+    ...typography.label,
+    color: colors.textMuted,
+  },
+  avatar: {
+    width: sizes.avatar,
+    height: sizes.avatar,
+    borderRadius: sizes.avatar / 2,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.xxl,
+  },
+  number: {
+    ...typography.callNumber,
+    color: colors.textPrimary,
+    marginTop: spacing.xl,
+    alignSelf: 'stretch',
+    textAlign: 'center',
+  },
+  /** Room for two lines, so a long end reason does not push anything around. */
+  statusArea: {
+    minHeight: typography.status.lineHeight * 2,
+    marginTop: spacing.sm,
+    alignItems: 'center',
+  },
+  status: {
+    ...typography.status,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  statusEnded: {
+    color: colors.textPrimary,
+  },
+  timer: {
+    ...typography.timer,
+    color: colors.textSecondary,
+  },
+  bottom: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingBottom: spacing.xxxl,
+  },
+  hidden: {
+    opacity: 0,
+    pointerEvents: 'none',
+  },
+  hangUpLabel: {
+    ...typography.label,
+    color: colors.textSecondary,
+  },
+});

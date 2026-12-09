@@ -1,153 +1,215 @@
 /**
- * TEMPORARY test harness for the call layer (step 1). Deleted at step 2.
+ * Dial pad. The root route (`sonjog://`).
  *
- * Plain text and plain buttons on purpose: this proves the service works, it is
- * not a design. It talks only to useCallService(); it does not know the fake exists.
+ * Talks only to useCallService(): it does not know which CallService implementation
+ * is running. The registration indicator lives here and only here.
  */
-import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState, type ReactNode } from 'react';
-import { Button, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCallService } from '../src/call/CallServiceProvider';
-import type { RemoteEndReason } from '../src/call/types';
-import { formatDuration, useCallDuration } from '../src/call/useCallDuration';
+import { canDial } from '../src/call/transitions';
+import { strings } from '../src/i18n/strings';
+import { filterDialInput } from '../src/lib/dialInput';
+import { colors, sizes, spacing, typography } from '../src/theme/theme';
+import { DemoPanel } from '../src/ui/DemoPanel';
+import { DialKey } from '../src/ui/DialKey';
+import { RegistrationIndicator } from '../src/ui/RegistrationIndicator';
+import { RoundActionButton } from '../src/ui/RoundActionButton';
 
-const OUTCOMES: readonly RemoteEndReason[] = [
-  'busy',
-  'unreachable',
-  'noAnswer',
-  'notACustomer',
-  'declined',
-  'networkLost',
-  'failed',
+type DialChar = keyof typeof strings.dialPad.keyLabels;
+
+const KEY_ROWS: readonly (readonly DialChar[])[] = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+  ['*', '0', '#'],
 ];
 
-export default function CallHarness() {
-  const {
-    registrationState,
-    callState,
-    call,
-    isMuted,
-    isSpeaker,
-    actions,
-    simulator,
-  } = useCallService();
-  const [number, setNumber] = useState('01711000000');
-  const [nextOutcome, setNextOutcomeLabel] = useState<RemoteEndReason | null>(null);
+/** Key diameter for the screen width: as large as fits, between dialKeyMin and dialKey. */
+function keySizeFor(screenWidth: number): number {
+  const available = screenWidth - spacing.xl * 2 - sizes.dialKeyGapX * 2;
+  return Math.max(sizes.dialKeyMin, Math.min(sizes.dialKey, Math.floor(available / 3)));
+}
 
-  const endedAt = call !== null && call.endReason !== null ? call.endedAt : null;
-  const duration = useCallDuration(call?.connectedAt ?? null, endedAt);
+export default function DialPadScreen() {
+  const router = useRouter();
+  const callService = useCallService();
+  const { registrationState, callState, call, actions } = callService;
+  const [number, setNumber] = useState('');
+  const keySize = keySizeFor(useWindowDimensions().width);
 
-  const chooseOutcome = (reason: RemoteEndReason | null) => {
-    simulator?.setNextOutcome(reason);
-    setNextOutcomeLabel(reason);
-  };
-
-  // The fake uses a scripted outcome once, on the next outgoing call that actually starts.
-  // Clear the label only then: an ignored Dial (e.g. not registered) must not reset it.
-  const callId = call?.id;
-  const isOutgoing = call?.direction === 'outgoing';
+  // Connect to the PBX when the dial pad first appears. Mount only: if the demo tool
+  // later takes the app offline, it stays offline until "Reconnect" is pressed.
+  // At step 7 this moves to "after sign-in"; at step 5 a push will also trigger it.
   useEffect(() => {
-    if (callId !== undefined && isOutgoing) setNextOutcomeLabel(null);
-  }, [callId, isOutgoing]);
+    if (callService.registrationState === 'unregistered') actions.register();
+  }, []); // Mount only, on purpose. See above.
 
-  const dial = () => actions.dial(number);
+  // Open the call screen when the service reports a new outgoing call, not when the
+  // button is pressed: a dial the service refuses must not open an empty call screen.
+  const openedCallId = useRef<string | null>(null);
+  useEffect(() => {
+    if (call === null || call.direction !== 'outgoing' || callState === 'ended') return;
+    if (openedCallId.current === call.id) return;
+    openedCallId.current = call.id;
+    router.push('/call');
+  }, [call, callState, router]);
+
+  const typeChar = useCallback((c: string) => setNumber((n) => filterDialInput(n + c)), []);
+  const typePlus = useCallback(() => typeChar('+'), [typeChar]);
+  const deleteLast = () => setNumber((n) => n.slice(0, -1));
+  const clearAll = () => setNumber('');
+
+  const isEmpty = number.length === 0;
+  const callEnabled = !isEmpty && canDial(callService);
 
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar style="dark" />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Call layer test harness</Text>
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <ScrollView contentContainerStyle={styles.scroll} bounces={false}>
+        <View style={styles.appBar}>
+          <Text style={styles.appName} accessibilityRole="header">
+            {strings.appName}
+          </Text>
+          <RegistrationIndicator state={registrationState} />
+        </View>
 
-        <Text style={styles.line}>registration: {registrationState}</Text>
-        <Text style={styles.line}>call state: {callState}</Text>
-        <Text style={styles.line}>number: {call?.number ?? '—'}</Text>
-        <Text style={styles.line}>direction: {call?.direction ?? '—'}</Text>
-        <Text style={styles.line}>duration: {formatDuration(duration)}</Text>
-        <Text style={styles.line}>end reason: {call?.endReason ?? '—'}</Text>
-        <Text style={styles.line}>muted: {String(isMuted)}</Text>
-        <Text style={styles.line}>speaker: {String(isSpeaker)}</Text>
-        <Text style={styles.line}>next dial outcome: {nextOutcome ?? 'connect normally'}</Text>
+        <View style={styles.main}>
+          <View style={styles.display}>
+            {isEmpty ? (
+              <Text style={styles.placeholder}>{strings.dialPad.placeholder}</Text>
+            ) : (
+              <Text
+                style={styles.number}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={typography.numberDisplayMin.fontSize / typography.numberDisplay.fontSize}
+                ellipsizeMode="head"
+                accessibilityLiveRegion="polite"
+              >
+                {number}
+              </Text>
+            )}
+          </View>
 
-        <Text style={styles.section}>Registration</Text>
-        <Row>
-          <Button title="Register" onPress={actions.register} />
-          <Button title="Unregister" onPress={actions.unregister} />
-        </Row>
-        {simulator !== null && (
-          <Button title="Fail next registration" onPress={simulator.failNextRegistration} />
-        )}
+          <View style={styles.keypad}>
+            {KEY_ROWS.map((row) => (
+              <View key={row.join('')} style={styles.keyRow}>
+                {row.map((c) => (
+                  <DialKey
+                    key={c}
+                    digit={c}
+                    sub={c === '0' ? '+' : undefined}
+                    size={keySize}
+                    accessibilityLabel={strings.dialPad.keyLabels[c]}
+                    accessibilityHint={c === '0' ? strings.dialPad.zeroHint : undefined}
+                    onPress={typeChar}
+                    onLongPress={c === '0' ? typePlus : undefined}
+                  />
+                ))}
+              </View>
+            ))}
+          </View>
 
-        <Text style={styles.section}>Call</Text>
-        <TextInput
-          style={styles.input}
-          value={number}
-          onChangeText={setNumber}
-          keyboardType="phone-pad"
-          placeholder="Number"
-        />
-        <Row>
-          <Button title="Dial" onPress={dial} />
-          {simulator !== null && (
-            <Button title="Simulate incoming" onPress={() => simulator.simulateIncoming(number)} />
-          )}
-        </Row>
-        <Row>
-          <Button title="Answer" onPress={actions.answer} />
-          <Button title="Decline" onPress={actions.decline} />
-          <Button title="Hang up" onPress={actions.hangUp} />
-        </Row>
-        <Row>
-          <Button title={isMuted ? 'Unmute' : 'Mute'} onPress={() => actions.setMuted(!isMuted)} />
-          <Button
-            title={isSpeaker ? 'Speaker off' : 'Speaker on'}
-            onPress={() => actions.setSpeaker(!isSpeaker)}
-          />
-        </Row>
-        <Button title="Clear ended call" onPress={actions.clearEndedCall} />
-
-        {simulator !== null && (
-          <>
-            <Text style={styles.section}>Next dial ends with (simulator)</Text>
-            <View style={styles.wrap}>
-              <Button title="normal" onPress={() => chooseOutcome(null)} />
-              {OUTCOMES.map((reason) => (
-                <Button key={reason} title={reason} onPress={() => chooseOutcome(reason)} />
-              ))}
+          <View style={styles.keyRow}>
+            <View style={{ width: keySize }} />
+            <View style={[styles.actionCell, { width: keySize }]}>
+              <RoundActionButton
+                icon="call"
+                color={colors.callGreen}
+                pressedColor={colors.callGreenPressed}
+                accessibilityLabel={strings.dialPad.callButton}
+                disabled={!callEnabled}
+                onPress={() => actions.dial(number)}
+              />
             </View>
-
-            <Text style={styles.section}>End current call now (simulator)</Text>
-            <View style={styles.wrap}>
-              {OUTCOMES.map((reason) => (
-                <Button key={reason} title={reason} onPress={() => simulator.simulateEnd(reason)} />
-              ))}
+            <View style={[styles.actionCell, { width: keySize }]}>
+              {!isEmpty && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.dialPad.backspace}
+                  accessibilityHint={strings.dialPad.backspaceHint}
+                  onPress={deleteLast}
+                  onLongPress={clearAll}
+                  style={({ pressed }) => [styles.backspace, pressed && styles.backspacePressed]}
+                >
+                  <MaterialIcons name="backspace" size={sizes.secondaryIcon} color={colors.textSecondary} />
+                </Pressable>
+              )}
             </View>
-          </>
-        )}
+          </View>
+        </View>
+
+        <DemoPanel />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function Row({ children }: { children: ReactNode }) {
-  return <View style={styles.row}>{children}</View>;
-}
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#FFFFFF' },
-  content: { padding: 16, gap: 8 },
-  title: { fontSize: 18, fontWeight: '600', marginBottom: 8 },
-  line: { fontFamily: 'monospace', fontSize: 14 },
-  section: { fontSize: 15, fontWeight: '600', marginTop: 16 },
-  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#999999',
-    borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    fontSize: 16,
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  scroll: {
+    flexGrow: 1,
+  },
+  appBar: {
+    height: sizes.appBarHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+  },
+  appName: {
+    ...typography.title,
+    color: colors.textPrimary,
+  },
+  main: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    paddingBottom: spacing.xl,
+    gap: spacing.xl,
+  },
+  display: {
+    height: sizes.numberDisplayHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  number: {
+    ...typography.numberDisplay,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    alignSelf: 'stretch',
+  },
+  placeholder: {
+    ...typography.numberPlaceholder,
+    color: colors.textMuted,
+  },
+  keypad: {
+    gap: sizes.dialKeyGapY,
+  },
+  keyRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: sizes.dialKeyGapX,
+  },
+  actionCell: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backspace: {
+    width: sizes.secondaryButton,
+    height: sizes.secondaryButton,
+    borderRadius: sizes.secondaryButton / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backspacePressed: {
+    backgroundColor: colors.surfacePressed,
   },
 });
