@@ -11,7 +11,8 @@
  * Every choice closes the sheet, so its effect is visible at once.
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,11 +31,22 @@ const OUTCOMES: readonly DemoOutcome[] = [
   'failed',
 ];
 
+/** Caller number used by the incoming-call demo actions. */
+const DEMO_CALLER = '01700000001';
+
+/** "Push first": how long after the screen opens the call itself arrives, as after a real push. */
+const DEMO_ARRIVAL_DELAY_MS = 3_000;
+
 export function DemoPanel() {
   const { simulator, actions, registrationState, call } = useCallService();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<DemoOutcome>('connects');
+  const router = useRouter();
+  const arrivalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (arrivalTimer.current !== null) clearTimeout(arrivalTimer.current);
+  }, []);
 
   // The service uses a scripted outcome for one call only, then forgets it.
   // Reset the selection when that call starts, so the bar never shows a stale choice.
@@ -57,6 +69,21 @@ export function DemoPanel() {
       setOutcome(next);
       simulator.setNextOutcome(next === 'connects' ? null : next);
     });
+
+  /** Open the incoming screen the way a push does: from the URL, before any call exists. */
+  const openIncomingScreen = () =>
+    router.push({ pathname: '/incoming', params: { number: DEMO_CALLER } });
+
+  const incomingNow = () => simulator.simulateIncoming(DEMO_CALLER);
+
+  const incomingPushFirst = () => {
+    openIncomingScreen();
+    if (arrivalTimer.current !== null) clearTimeout(arrivalTimer.current);
+    arrivalTimer.current = setTimeout(() => {
+      arrivalTimer.current = null;
+      simulator.simulateIncoming(DEMO_CALLER);
+    }, DEMO_ARRIVAL_DELAY_MS);
+  };
 
   const isOnline = registrationState !== 'unregistered' && registrationState !== 'failed';
 
@@ -112,6 +139,13 @@ export function DemoPanel() {
               {OUTCOMES.map((o) => (
                 <Chip key={o} label={strings.demo.outcomes[o]} selected={o === outcome} onPress={choose(o)} />
               ))}
+            </View>
+
+            <Text style={styles.heading}>{strings.demo.incomingHeading}</Text>
+            <View style={styles.chips}>
+              <Chip label={strings.demo.incomingNow} onPress={run(incomingNow)} />
+              <Chip label={strings.demo.incomingPushFirst} onPress={run(incomingPushFirst)} />
+              <Chip label={strings.demo.incomingPushOnly} onPress={run(openIncomingScreen)} />
             </View>
 
             <Text style={styles.heading}>{strings.demo.registrationHeading}</Text>

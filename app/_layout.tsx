@@ -19,6 +19,11 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         {/* An active call is ended with the End call button, never by a swipe. */}
         <Stack.Screen name="call" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
+        {/* Incoming call: a modal over whatever is open, also opened cold from a deep link. */}
+        <Stack.Screen
+          name="incoming"
+          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
+        />
       </Stack>
     </CallServiceProvider>
   );

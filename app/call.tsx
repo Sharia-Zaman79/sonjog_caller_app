@@ -12,7 +12,6 @@
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { useKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,22 +23,10 @@ import { formatDuration, useCallDuration } from '../src/call/useCallDuration';
 import { strings } from '../src/i18n/strings';
 import { colors, radius, sizes, spacing, typography } from '../src/theme/theme';
 import { CallToggle } from '../src/ui/CallToggle';
+import { KeepScreenOn } from '../src/ui/KeepScreenOn';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
+import { ENDED_DISPLAY_MS } from '../src/ui/timings';
 
-/** How long the end reason stays on screen before returning to the dial pad. */
-const ENDED_DISPLAY_MS = 2_000;
-
-/** Keep-awake tag for an active call, so it never clashes with another holder. */
-const KEEP_AWAKE_TAG = 'sonjog-active-call';
-
-/**
- * Keeps the screen on while mounted. Rendered only during an active call, so the lock
- * is released automatically the moment the call ends or the screen closes.
- */
-function KeepScreenOn() {
-  useKeepAwake(KEEP_AWAKE_TAG);
-  return null;
-}
 
 export default function CallScreen() {
   const router = useRouter();
@@ -141,8 +128,12 @@ export default function CallScreen() {
         </View>
       </View>
 
-      {/* Hidden, not removed, once the call ends: the layout must not jump. */}
-      <View style={[styles.bottom, !isActive && styles.hidden]}>
+      {/*
+        Hidden, not removed, once the call ends: the layout must not jump.
+        collapsable={false}: see app/incoming.tsx; a view whose opacity changes during
+        a navigation must stay a real view on Android (Fabric).
+      */}
+      <View collapsable={false} style={[styles.bottom, !isActive && styles.hidden]}>
         {/* Always shown while active, so nothing moves when the call connects. */}
         <View style={styles.toggles}>
           <CallToggle

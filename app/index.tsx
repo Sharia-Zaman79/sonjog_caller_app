@@ -5,7 +5,7 @@
  * is running. The registration indicator lives here and only here.
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -58,6 +58,18 @@ export default function DialPadScreen() {
     openedCallId.current = call.id;
     router.push('/call');
   }, [call, callState, router]);
+
+  // App open and registered: the PBX delivers an incoming call straight to the service.
+  // Show the incoming screen for it. Only while this screen is focused, so a screen
+  // that is already showing (opened from a deep link or the demo tool) is not doubled.
+  const isFocused = useIsFocused();
+  const openedIncomingId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isFocused || call === null || call.direction !== 'incoming' || callState !== 'ringing') return;
+    if (openedIncomingId.current === call.id) return;
+    openedIncomingId.current = call.id;
+    router.push({ pathname: '/incoming', params: { number: call.number } });
+  }, [isFocused, call, callState, router]);
 
   const typeChar = useCallback((c: string) => setNumber((n) => filterDialInput(n + c)), []);
   const typePlus = useCallback(() => typeChar('+'), [typeChar]);

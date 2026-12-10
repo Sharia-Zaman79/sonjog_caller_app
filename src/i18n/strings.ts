@@ -79,6 +79,33 @@ export const strings = {
     failed: 'Call failed. Please try again.',
   } satisfies Record<CallEndReason, string>,
 
+  /** Incoming-call screen. */
+  incoming: {
+    /** Small line above the avatar. */
+    kind: 'Incoming Sonjog call',
+    ringing: 'Ringing…',
+    /** After Accept, while waiting for the call to connect. */
+    answering: 'Connecting…',
+    accept: 'Accept',
+    decline: 'Decline',
+    /** When the caller's number is missing. */
+    unknownNumber: 'Unknown number',
+    /** Nobody answered, or the caller gave up before anyone did. */
+    missed: 'Missed call',
+    declined: 'Call declined',
+    /** Accepted, but the call never arrived. */
+    couldNotConnect: "Couldn't connect. The caller may have hung up.",
+  },
+
+  /**
+   * End reasons that read differently on an incoming call that was never answered.
+   * Any reason not listed here uses `endReason`.
+   */
+  incomingEndReason: {
+    noAnswer: 'Missed call',
+    cancelled: 'Missed call',
+  } satisfies Partial<Record<CallEndReason, string>>,
+
   /** A call that connected and then ended normally also shows how long it lasted. */
   endedWithDuration: (message: string, duration: string) => `${message} · ${duration}`,
 
@@ -94,6 +121,10 @@ export const strings = {
     nextCallSummary: (outcome: string) => `Next call: ${outcome}`,
     nextCallHeading: 'Next call ends with',
     registrationHeading: 'Connection',
+    incomingHeading: 'Incoming call',
+    incomingNow: 'Call arrives now',
+    incomingPushFirst: 'Push first, call after 3 s',
+    incomingPushOnly: 'Push only, no call',
     failNextRegistration: 'Fail next connection',
     goOffline: 'Go offline',
     reconnect: 'Reconnect',
