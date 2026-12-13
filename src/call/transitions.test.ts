@@ -15,7 +15,9 @@ import {
   canSetSpeaker,
   canTransitionCall,
   canTransitionRegistration,
+  endReasonFromSip,
   hangUpReason,
+  type SipCallEnd,
 } from './transitions';
 import type {
   ActiveCall,
@@ -203,5 +205,64 @@ describe('mute and speaker', () => {
   it.each(CALL_STATES)('speaker allowed while a call is in progress (%s)', (state) => {
     const inProgress = state === 'calling' || state === 'ringing' || state === 'connected';
     expect(canSetSpeaker(snapshot(state))).toBe(inProgress);
+  });
+});
+
+describe('endReasonFromSip', () => {
+  const failedWith = (statusCode: number | null): SipCallEnd => ({
+    originator: 'remote',
+    statusCode,
+    wasConnected: false,
+    connectionLost: false,
+  });
+
+  const cases: [number | null, ReturnType<typeof endReasonFromSip>][] = [
+    [603, 'declined'],
+    [486, 'busy'],
+    [600, 'busy'],
+    [404, 'notACustomer'],
+    [604, 'notACustomer'],
+    [480, 'unreachable'],
+    [488, 'failed'],
+    [503, 'failed'],
+    [null, 'failed'],
+  ];
+  it.each(cases)('a call refused with %s ends as %s', (code, reason) => {
+    expect(endReasonFromSip(failedWith(code))).toBe(reason);
+  });
+
+  it('a call this side cancelled before it connected ends as cancelled', () => {
+    expect(
+      endReasonFromSip({ originator: 'local', statusCode: null, wasConnected: false, connectionLost: false }),
+    ).toBe('cancelled');
+  });
+
+  it('a connected call ended by either side ends as hungUp', () => {
+    for (const originator of ['local', 'remote'] as const) {
+      expect(
+        endReasonFromSip({ originator, statusCode: null, wasConnected: true, connectionLost: false }),
+      ).toBe('hungUp');
+    }
+  });
+
+  it('losing the connection during a call ends it as networkLost', () => {
+    expect(
+      endReasonFromSip({ originator: 'system', statusCode: null, wasConnected: true, connectionLost: true }),
+    ).toBe('networkLost');
+  });
+
+  it('losing the connection before the call connected ends it as failed', () => {
+    expect(
+      endReasonFromSip({ originator: 'system', statusCode: null, wasConnected: false, connectionLost: true }),
+    ).toBe('failed');
+  });
+
+  it('a status code does not override a connected call or a lost connection', () => {
+    expect(
+      endReasonFromSip({ originator: 'remote', statusCode: 603, wasConnected: true, connectionLost: false }),
+    ).toBe('hungUp');
+    expect(
+      endReasonFromSip({ originator: 'remote', statusCode: 486, wasConnected: false, connectionLost: true }),
+    ).toBe('failed');
   });
 });

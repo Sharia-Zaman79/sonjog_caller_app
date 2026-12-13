@@ -101,3 +101,47 @@ export function canSetMuted(s: CallSnapshot): boolean {
 export function canSetSpeaker(s: CallSnapshot): boolean {
   return s.callState === 'calling' || s.callState === 'ringing' || s.callState === 'connected';
 }
+
+/**
+ * How a SIP call ended, reduced to the facts that decide the end reason.
+ * SipCallService fills this from JsSIP's `failed` / `ended` events.
+ */
+export interface SipCallEnd {
+  /** Who ended it: the other side, this app, or the network. */
+  readonly originator: 'local' | 'remote' | 'system';
+  /** The SIP status code of the final response, if the call failed with one. */
+  readonly statusCode: number | null;
+  /** True if the call had connected (answered) before it ended. */
+  readonly wasConnected: boolean;
+  /** True if it ended because the connection to the PBX or the media path was lost. */
+  readonly connectionLost: boolean;
+}
+
+/**
+ * Turns the end of a SIP call into one of the nine end reasons. The only place this
+ * mapping lives (see tools/local-pbx/README.md, "What the caller receives…").
+ *
+ * PROVISIONAL. The codes follow CLAUDE.md's SIP table. Which code Sonjog's dialplan
+ * actually sends for decline, no answer, busy and an offline callee is an open
+ * question to Sonjog. When they answer, change this function and its tests only.
+ */
+export function endReasonFromSip(end: SipCallEnd): CallEndReason {
+  if (end.connectionLost) return end.wasConnected ? 'networkLost' : 'failed';
+  if (end.wasConnected) return 'hungUp';
+  if (end.originator === 'local') return 'cancelled';
+
+  switch (end.statusCode) {
+    case 603:
+      return 'declined';
+    case 486:
+    case 600:
+      return 'busy';
+    case 404:
+    case 604:
+      return 'notACustomer';
+    case 480:
+      return 'unreachable';
+    default:
+      return 'failed';
+  }
+}

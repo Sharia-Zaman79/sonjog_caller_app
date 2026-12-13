@@ -4,25 +4,56 @@
  * hard rule 3). Only this layer may import SIP or WebRTC packages.
  *
  * Built in steps, each tested on a phone before the next:
- *   C1a (this version)  registration only
- *   C1b                 outgoing calls, mute, speaker, audio routing
- *   C1c                 incoming calls, answer, decline with 603
+ *   C1a  registration
+ *   C1b  outgoing calls, mute, speaker, audio routing   (this version)
+ *   C1c  incoming calls, answer, decline with 603
  *
  * State rules come from transitions.ts, the same rules the fake uses.
  */
 import * as JsSIP from 'jssip';
+import type {
+  EndEvent,
+  IncomingEvent,
+  OutgoingEvent,
+  RTCSession,
+  RTCSessionEventMap,
+} from 'jssip/lib/RTCSession';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
+import { PermissionsAndroid, Platform } from 'react-native';
+import InCallManager from 'react-native-incall-manager';
 import { registerGlobals } from 'react-native-webrtc';
 
 import { createLogger } from '../lib/logger';
 import type { CallService, SnapshotListener } from './CallService';
 import type { SipConfig } from './sipConfig';
-import { canTransitionRegistration } from './transitions';
-import type { CallSnapshot, RegistrationState } from './types';
+import {
+  canDial,
+  canSetMuted,
+  canSetSpeaker,
+  canTransitionCall,
+  canTransitionRegistration,
+  endReasonFromSip,
+  hangUpReason,
+  type SipCallEnd,
+} from './transitions';
+import type { ActiveCall, CallEndReason, CallSnapshot, EndedCall, RegistrationState } from './types';
 
 const log = createLogger('SipCallService');
 
 const USER_AGENT = `SonjogCall (JsSIP ${JsSIP.version})`;
+
+/** JsSIP causes that mean the connection or the media path was lost, not that someone chose to end the call. */
+const CONNECTION_LOST_CAUSES: ReadonlySet<string> = new Set([
+  JsSIP.C.causes.CONNECTION_ERROR,
+  JsSIP.C.causes.REQUEST_TIMEOUT,
+  JsSIP.C.causes.RTP_TIMEOUT,
+]);
+
+/** The parts of a react-native-webrtc peer connection used here. JsSIP types it loosely. */
+interface PeerConnectionLike {
+  readonly iceConnectionState: string;
+  addEventListener(type: 'iceconnectionstatechange', listener: () => void): void;
+}
 
 const INITIAL_SNAPSHOT: CallSnapshot = {
   registrationState: 'unregistered',
@@ -48,6 +79,9 @@ export class SipCallService implements CallService {
   private readonly listeners = new Set<SnapshotListener>();
   /** The current user agent, or `null` when unregistered. Events from an older one are ignored. */
   private ua: JsSIP.UA | null = null;
+  /** The JsSIP session of the current call, or `null` when there is none (or it is still being set up). */
+  private session: RTCSession | null = null;
+  private callCounter = 0;
 
   constructor(private readonly config: SipConfig) {
     installWebrtcGlobals();
@@ -112,21 +146,196 @@ export class SipCallService implements CallService {
       this.ignored('unregister', 'already unregistered');
       return;
     }
+    // Explicit sign-out ends the active call first, then unregisters (CLAUDE.md, call behaviour).
+    // A lost connection does not end a call; only this deliberate action does.
+    if (hangUpReason(this.snapshot) !== null) this.hangUp();
     // Set the state first: events the old user agent fires while stopping are then ignored.
     this.setRegistration('unregistered');
     this.stopUa();
   };
 
-  // ── CallService: calls (C1b and C1c) ──────────────────────────────────────
+  // ── CallService: calls ────────────────────────────────────────────────────
 
-  dial = (number: string): void => this.ignored('dial', `calls arrive in step C1b (number ${number})`);
+  dial = (rawNumber: string): void => {
+    // Number normalisation is an open question to Sonjog (CLAUDE.md); the number is used as typed.
+    const number = rawNumber.trim();
+    if (number === '') {
+      this.ignored('dial', 'empty number');
+      return;
+    }
+    const ua = this.ua;
+    if (!canDial(this.snapshot) || ua === null) {
+      this.ignored('dial', 'not registered, or a call is in progress');
+      return;
+    }
+    this.clearEndedIfPresent();
+    const call = this.newCall(number, 'outgoing');
+    this.commit({ ...this.flags(), callState: 'calling', call }, { number });
+    this.startCallAudio();
+    void this.placeCall(ua, call.id, number);
+  };
+
+  // Incoming calls arrive in step C1c.
   answer = (): void => this.ignored('answer', 'incoming calls arrive in step C1c');
   decline = (): void => this.ignored('decline', 'incoming calls arrive in step C1c');
-  hangUp = (): void => this.ignored('hangUp', 'calls arrive in step C1b');
-  clearEndedCall = (): void => this.ignored('clearEndedCall', 'calls arrive in step C1b');
-  setMuted = (muted: boolean): void => this.ignored('setMuted', `calls arrive in step C1b (${muted})`);
-  setSpeaker = (speaker: boolean): void =>
-    this.ignored('setSpeaker', `calls arrive in step C1b (${speaker})`);
+
+  hangUp = (): void => {
+    const reason = hangUpReason(this.snapshot);
+    if (reason === null) {
+      this.ignored('hangUp', 'no call in progress');
+      return;
+    }
+    const session = this.session;
+    this.endCall(reason, { by: 'local user' });
+    if (session !== null && !session.isEnded()) {
+      // A rejected incoming call must say "declined" (603). JsSIP's default would be 480,
+      // which means "asleep" and would start a wake-up (tools/local-pbx/README.md).
+      session.terminate(reason === 'declined' ? { status_code: 603, reason_phrase: 'Decline' } : undefined);
+    }
+  };
+
+  clearEndedCall = (): void => {
+    if (this.snapshot.callState !== 'ended') {
+      this.ignored('clearEndedCall', 'no ended call');
+      return;
+    }
+    this.commit({ ...this.flags(), callState: 'idle', call: null });
+  };
+
+  setMuted = (muted: boolean): void => {
+    if (!canSetMuted(this.snapshot) || this.session === null) {
+      this.ignored('setMuted', 'call not connected');
+      return;
+    }
+    if (this.snapshot.isMuted === muted) return;
+    if (muted) this.session.mute({ audio: true });
+    else this.session.unmute({ audio: true });
+    this.snapshot = { ...this.snapshot, isMuted: muted };
+    log.debug(`muted → ${muted}`);
+    this.emit();
+  };
+
+  setSpeaker = (speaker: boolean): void => {
+    if (!canSetSpeaker(this.snapshot)) {
+      this.ignored('setSpeaker', 'no call in progress');
+      return;
+    }
+    if (this.snapshot.isSpeaker === speaker) return;
+    InCallManager.setForceSpeakerphoneOn(speaker);
+    this.snapshot = { ...this.snapshot, isSpeaker: speaker };
+    log.debug(`speaker → ${speaker}`);
+    this.emit();
+  };
+
+  // ── Outgoing call ─────────────────────────────────────────────────────────
+
+  private async placeCall(ua: JsSIP.UA, callId: string, number: string): Promise<void> {
+    const microphoneAllowed = await this.ensureMicrophone();
+    // The user may have hung up while the permission dialog was open.
+    if (!this.isCurrentCall(callId)) return;
+    if (!microphoneAllowed) {
+      this.endCall('failed', { cause: 'microphone permission denied' });
+      return;
+    }
+
+    const target = `sip:${number}@${this.config.domain}`;
+    log.debug('INVITE', { target, iceServers: this.config.iceServers.length });
+    try {
+      this.session = ua.call(target, {
+        mediaConstraints: { audio: true, video: false },
+        pcConfig: { iceServers: this.config.iceServers as RTCIceServer[] },
+        eventHandlers: this.sessionHandlers(callId),
+      });
+    } catch (error) {
+      this.endCall('failed', { cause: String(error) });
+    }
+  }
+
+  /** Session events for one call. Events after that call has ended are ignored. */
+  private sessionHandlers(callId: string): Partial<RTCSessionEventMap> {
+    const current = (): boolean => this.isCurrentCall(callId);
+    return {
+      progress: (e: IncomingEvent | OutgoingEvent) => {
+        if (!current()) return;
+        const code = 'response' in e ? e.response.status_code : undefined;
+        log.debug('progress', { code });
+        if (this.snapshot.callState === 'calling') {
+          this.commit({ ...this.flags(), callState: 'ringing', call: this.activeCall() });
+          // Asterisk sends 180 without audio, so the ringing tone is played here.
+          InCallManager.startRingback('_DTMF_');
+        }
+      },
+      accepted: () => {
+        if (!current()) return;
+        InCallManager.stopRingback();
+        const call = this.activeCall();
+        this.commit({ ...this.flags(), callState: 'connected', call: { ...call, connectedAt: Date.now() } });
+      },
+      confirmed: () => {
+        if (current()) log.debug('confirmed (ACK)');
+      },
+      peerconnection: (e) => {
+        const pc = e.peerconnection as unknown as PeerConnectionLike;
+        pc.addEventListener('iceconnectionstatechange', () => {
+          if (!current()) return;
+          log.debug(`ICE ${pc.iceConnectionState}`);
+          // "disconnected" often recovers on its own; "failed" does not.
+          if (pc.iceConnectionState === 'failed') this.endFromNetwork('ICE failed');
+        });
+      },
+      failed: (e) => this.onSessionEnd(callId, e, false),
+      ended: (e) => this.onSessionEnd(callId, e, true),
+    };
+  }
+
+  private onSessionEnd(callId: string, e: EndEvent, wasConnected: boolean): void {
+    if (!this.isCurrentCall(callId)) return;
+    const originator = String(e.originator) as SipCallEnd['originator'];
+    const statusCode =
+      originator === 'remote' ? ((e.message as { status_code?: number } | null)?.status_code ?? null) : null;
+    const end: SipCallEnd = {
+      originator,
+      statusCode,
+      wasConnected,
+      connectionLost: CONNECTION_LOST_CAUSES.has(e.cause),
+    };
+    this.endCall(endReasonFromSip(end), { cause: e.cause, ...end });
+  }
+
+  /** The media path or the connection failed: end the call from this side. */
+  private endFromNetwork(cause: string): void {
+    const s = this.snapshot;
+    if (s.callState === 'idle' || s.callState === 'ended') return;
+    const session = this.session;
+    const wasConnected = s.callState === 'connected';
+    this.endCall(
+      endReasonFromSip({ originator: 'system', statusCode: null, wasConnected, connectionLost: true }),
+      { cause },
+    );
+    if (session !== null && !session.isEnded()) session.terminate();
+  }
+
+  private async ensureMicrophone(): Promise<boolean> {
+    if (Platform.OS !== 'android') return true; // iOS asks when the microphone is first opened.
+    const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+    if (await PermissionsAndroid.check(permission)) return true;
+    const result = await PermissionsAndroid.request(permission);
+    log.debug('microphone permission', { result });
+    return result === PermissionsAndroid.RESULTS.GRANTED;
+  }
+
+  // ── Call audio ────────────────────────────────────────────────────────────
+
+  /** Voice-call audio mode: earpiece by default, screen off near the ear. */
+  private startCallAudio(): void {
+    InCallManager.start({ media: 'audio' });
+    InCallManager.setForceSpeakerphoneOn(this.snapshot.isSpeaker);
+  }
+
+  private stopCallAudio(): void {
+    InCallManager.stopRingback();
+    InCallManager.stop();
+  }
 
   // ── JsSIP events ──────────────────────────────────────────────────────────
 
@@ -194,6 +403,67 @@ export class SipCallService implements CallService {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  private isCurrentCall(callId: string): boolean {
+    const s = this.snapshot;
+    return s.call !== null && s.call.id === callId && s.callState !== 'ended';
+  }
+
+  private activeCall(): ActiveCall {
+    const s = this.snapshot;
+    if (s.callState !== 'calling' && s.callState !== 'ringing' && s.callState !== 'connected') {
+      throw new Error(`No active call in state ${s.callState}`);
+    }
+    return s.call;
+  }
+
+  private newCall(number: string, direction: ActiveCall['direction']): ActiveCall {
+    this.callCounter += 1;
+    return {
+      id: `sip-${this.callCounter}`,
+      number,
+      direction,
+      createdAt: Date.now(),
+      connectedAt: null,
+      endReason: null,
+    };
+  }
+
+  private endCall(reason: CallEndReason, data?: Record<string, unknown>): void {
+    const s = this.snapshot;
+    if (s.callState === 'idle' || s.callState === 'ended') return;
+    this.session = null;
+    this.stopCallAudio();
+    const call: EndedCall = { ...s.call, endReason: reason, endedAt: Date.now() };
+    // Mute and speaker belong to a call; they reset when it ends.
+    this.commit(
+      { registrationState: s.registrationState, isMuted: false, isSpeaker: false, callState: 'ended', call },
+      { reason, ...data },
+    );
+  }
+
+  /** A new call may start from `ended`; step through `idle` first so the move is legal. */
+  private clearEndedIfPresent(): void {
+    if (this.snapshot.callState === 'ended') this.clearEndedCall();
+  }
+
+  private flags(): Pick<CallSnapshot, 'registrationState' | 'isMuted' | 'isSpeaker'> {
+    const { registrationState, isMuted, isSpeaker } = this.snapshot;
+    return { registrationState, isMuted, isSpeaker };
+  }
+
+  /** Applies a call-state change if transitions.ts allows it, then logs and notifies. */
+  private commit(next: CallSnapshot, data?: Record<string, unknown>): void {
+    const from = this.snapshot.callState;
+    if (from !== next.callState && !canTransitionCall(from, next.callState)) {
+      log.debug(`REJECTED call ${from} → ${next.callState}`, data);
+      return;
+    }
+    const callId = next.call?.id ?? this.snapshot.call?.id;
+    this.snapshot = next;
+    log.debug(`call ${from} → ${next.callState}`, { callId, ...data });
+    this.emit();
+  }
 
   private uri(): string {
     return `sip:${this.config.extension}@${this.config.domain}`;

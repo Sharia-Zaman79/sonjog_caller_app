@@ -17,6 +17,19 @@ export interface SipConfig {
   /** The user's extension on the PBX. */
   readonly extension: string;
   readonly password: string;
+  /**
+   * STUN/TURN servers for the media path. Empty on the LAN, where the phones reach the
+   * PBX directly. On mobile data a TURN relay is effectively mandatory (CLAUDE.md, Q4);
+   * it will come from the backend with the credentials.
+   */
+  readonly iceServers: readonly IceServer[];
+}
+
+/** One STUN or TURN server, in the shape WebRTC expects. */
+export interface IceServer {
+  readonly urls: string | readonly string[];
+  readonly username?: string;
+  readonly credential?: string;
 }
 
 /** Which CallService the app runs. `fake` needs no PBX; `sip` talks to a real one. */
@@ -70,6 +83,7 @@ export function readLocalSipConfig(): SipConfig {
     domain: domainSetting !== '' ? domainSetting : hostOf(server),
     extension,
     password,
+    iceServers: [],
   };
 }
 
