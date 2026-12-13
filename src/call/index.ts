@@ -4,23 +4,32 @@
  * The service is created once, at module level, outside React, so code that runs
  * without any screen (push handlers registered in index.ts, step 5) can reach it.
  *
- * To switch to real calls (step 6), change these two lines:
+ * `EXPO_PUBLIC_CALL_SERVICE` in `.env.local` chooses it (see `.env.example`):
+ *   fake (default)  FakeCallService with the demo controls, no PBX needed
+ *   sip             SipCallService against a real PBX; no demo controls
  *
- *   const sip = new SipCallService(config);
- *   export const callService: CallService = sip;
- *   export const callSimulator: CallSimulator | null = null;
- *
- * No screen changes. Screens only ever see the CallService interface.
+ * No screen changes either way. Screens only ever see the CallService interface.
  */
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
+import { SipCallService } from './SipCallService';
+import { readCallServiceMode, readLocalSipConfig } from './sipConfig';
 
-const fake = new FakeCallService();
+function createCallLayer(): { service: CallService; simulator: CallSimulator | null } {
+  if (readCallServiceMode() === 'sip') {
+    // Simulator is null with the real service (CLAUDE.md hard rule 13).
+    return { service: new SipCallService(readLocalSipConfig()), simulator: null };
+  }
+  const fake = new FakeCallService();
+  return { service: fake, simulator: fake };
+}
 
-export const callService: CallService = fake;
+const layer = createCallLayer();
+
+export const callService: CallService = layer.service;
 
 /** Test and demo controls. `null` with the real service, so demo buttons cannot ship. */
-export const callSimulator: CallSimulator | null = fake;
+export const callSimulator: CallSimulator | null = layer.simulator;
 
 export type { CallService, CallSimulator } from './CallService';
 export * from './types';
