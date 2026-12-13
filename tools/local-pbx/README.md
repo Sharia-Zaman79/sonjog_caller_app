@@ -105,6 +105,13 @@ server's unchanged Asterisk 20.6.0 defaults:
 | Nobody answered for 30 s | `603 Decline` | `NO ANSWER` | The dialplan's plain `Hangup()` after `Dial` times out |
 | Callee not registered | `404 Not Found` | `CHANUNAVAIL` | `Dial` finds no contact (cause 3, "No route to destination") |
 | Wrong password at registration | `Authentication Error` | — | Asterisk logs `Failed to authenticate` |
+| The **app** declined (it sends `603 Decline`) | `403 Forbidden` | `NO ANSWER` | Asterisk turns the callee's 603 into Q.850 cause 21 ("call rejected"), and its default for cause 21 towards the caller is 403 |
+
+When the app is the one being called, Asterisk stops the ringing with a CANCEL whose
+`Reason` header carries a Q.850 cause: `0` when its 30 s ring timeout fires, `127` when
+the caller hangs up (observed with the app, 2026-12-13). Standard Q.850 would say `19`
+("no answer") for the timeout. The app maps `19` to *noAnswer* and anything else to
+*cancelled*; both show "Missed call", so only a future call history would tell them apart.
 
 In each of the first three cases the code means something else in CLAUDE.md's SIP table.
 The app could not tell *declined*, *noAnswer*, *unreachable* and *notACustomer* apart.

@@ -6,7 +6,13 @@
  * effects, timers, React or SIP: every function takes values and returns a value.
  * That is what makes this file unit-testable (see transitions.test.ts).
  */
-import type { CallEndReason, CallSnapshot, CallState, RegistrationState } from './types';
+import type {
+  CallDirection,
+  CallEndReason,
+  CallSnapshot,
+  CallState,
+  RegistrationState,
+} from './types';
 
 /** Allowed registration moves. Anything not listed is rejected. */
 export const REGISTRATION_TRANSITIONS: Readonly<
@@ -107,15 +113,26 @@ export function canSetSpeaker(s: CallSnapshot): boolean {
  * SipCallService fills this from JsSIP's `failed` / `ended` events.
  */
 export interface SipCallEnd {
+  readonly direction: CallDirection;
   /** Who ended it: the other side, this app, or the network. */
   readonly originator: 'local' | 'remote' | 'system';
-  /** The SIP status code of the final response, if the call failed with one. */
+  /** The SIP status code of the final response, if an outgoing call failed with one. */
   readonly statusCode: number | null;
+  /**
+   * The Q.850 cause in the SIP `Reason` header, if the PBX sent one. Standard Q.850
+   * says 19 ("no answer") for a ring timeout. The local test Asterisk sends 0 on its
+   * ring timeout and 127 when the caller hangs up, so there both end as `cancelled`.
+   * What Sonjog's PBX sends is part of the open dialplan question.
+   */
+  readonly q850Cause: number | null;
   /** True if the call had connected (answered) before it ended. */
   readonly wasConnected: boolean;
   /** True if it ended because the connection to the PBX or the media path was lost. */
   readonly connectionLost: boolean;
 }
+
+/** Q.850 cause 19: no answer from the user (the ring timeout expired). */
+const Q850_NO_ANSWER = 19;
 
 /**
  * Turns the end of a SIP call into one of the nine end reasons. The only place this
@@ -128,8 +145,15 @@ export interface SipCallEnd {
 export function endReasonFromSip(end: SipCallEnd): CallEndReason {
   if (end.connectionLost) return end.wasConnected ? 'networkLost' : 'failed';
   if (end.wasConnected) return 'hungUp';
-  if (end.originator === 'local') return 'cancelled';
 
+  if (end.direction === 'incoming') {
+    // We rejected it, or the caller's side stopped the ringing: either the PBX's ring
+    // timeout (cause 19) or the caller hanging up.
+    if (end.originator === 'local') return 'declined';
+    return end.q850Cause === Q850_NO_ANSWER ? 'noAnswer' : 'cancelled';
+  }
+
+  if (end.originator === 'local') return 'cancelled';
   switch (end.statusCode) {
     case 603:
       return 'declined';

@@ -5,8 +5,11 @@
  *
  * Built in steps, each tested on a phone before the next:
  *   C1a  registration
- *   C1b  outgoing calls, mute, speaker, audio routing   (this version)
- *   C1c  incoming calls, answer, decline with 603
+ *   C1b  outgoing calls, mute, speaker, audio routing
+ *   C1c  incoming calls, answer, decline with 603   (this version)
+ *
+ * Incoming calls here reach a running, registered app only. Waking a closed app with a
+ * push is step 5.
  *
  * State rules come from transitions.ts, the same rules the fake uses.
  */
@@ -27,7 +30,10 @@ import { createLogger } from '../lib/logger';
 import type { CallService, SnapshotListener } from './CallService';
 import type { SipConfig } from './sipConfig';
 import {
+  canAnswer,
+  canDecline,
   canDial,
+  canReceiveIncoming,
   canSetMuted,
   canSetSpeaker,
   canTransitionCall,
@@ -175,9 +181,24 @@ export class SipCallService implements CallService {
     void this.placeCall(ua, call.id, number);
   };
 
-  // Incoming calls arrive in step C1c.
-  answer = (): void => this.ignored('answer', 'incoming calls arrive in step C1c');
-  decline = (): void => this.ignored('decline', 'incoming calls arrive in step C1c');
+  answer = (): void => {
+    const s = this.snapshot;
+    const session = this.session;
+    if (!canAnswer(s) || session === null || s.call === null) {
+      this.ignored('answer', 'no ringing incoming call');
+      return;
+    }
+    void this.answerCall(session, s.call.id);
+  };
+
+  decline = (): void => {
+    if (!canDecline(this.snapshot)) {
+      this.ignored('decline', 'no ringing incoming call');
+      return;
+    }
+    // hangUp() on a ringing incoming call ends it as `declined` and answers 603.
+    this.hangUp();
+  };
 
   hangUp = (): void => {
     const reason = hangUpReason(this.snapshot);
@@ -251,13 +272,57 @@ export class SipCallService implements CallService {
     }
   }
 
+  // ── Incoming call ─────────────────────────────────────────────────────────
+
+  private onIncomingSession(session: RTCSession): void {
+    const number = session.remote_identity.uri.user ?? '';
+    // No call waiting in the first release (CLAUDE.md): a second call gets "busy".
+    if (!canReceiveIncoming(this.snapshot)) {
+      log.debug('incoming call while busy: answering 486', { from: number });
+      session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
+      return;
+    }
+    this.clearEndedIfPresent();
+    const call = this.newCall(number, 'incoming');
+    this.session = session;
+    const handlers = this.sessionHandlers(call.id);
+    for (const [event, handler] of Object.entries(handlers)) {
+      session.on(event as keyof RTCSessionEventMap, handler as never);
+    }
+    // The dial pad sees this and opens the incoming-call screen, which rings.
+    this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming' });
+  }
+
+  private async answerCall(session: RTCSession, callId: string): Promise<void> {
+    const microphoneAllowed = await this.ensureMicrophone();
+    // The caller may have given up while the permission dialog was open.
+    if (!this.isCurrentCall(callId)) return;
+    if (!microphoneAllowed) {
+      this.endCall('failed', { cause: 'microphone permission denied' });
+      if (!session.isEnded()) session.terminate({ status_code: 500, reason_phrase: 'Microphone Unavailable' });
+      return;
+    }
+    this.startCallAudio();
+    try {
+      session.answer({
+        mediaConstraints: { audio: true, video: false },
+        pcConfig: { iceServers: this.config.iceServers as RTCIceServer[] },
+      });
+    } catch (error) {
+      this.endCall('failed', { cause: String(error) });
+      if (!session.isEnded()) session.terminate();
+    }
+  }
+
   /** Session events for one call. Events after that call has ended are ignored. */
   private sessionHandlers(callId: string): Partial<RTCSessionEventMap> {
     const current = (): boolean => this.isCurrentCall(callId);
     return {
       progress: (e: IncomingEvent | OutgoingEvent) => {
         if (!current()) return;
-        const code = 'response' in e ? e.response.status_code : undefined;
+        // Outgoing: the 180/183 we received. Incoming: JsSIP's own 180, with `response` null.
+        const response = (e as { response?: { status_code?: number } | null }).response;
+        const code = response?.status_code;
         log.debug('progress', { code });
         if (this.snapshot.callState === 'calling') {
           this.commit({ ...this.flags(), callState: 'ringing', call: this.activeCall() });
@@ -291,11 +356,16 @@ export class SipCallService implements CallService {
   private onSessionEnd(callId: string, e: EndEvent, wasConnected: boolean): void {
     if (!this.isCurrentCall(callId)) return;
     const originator = String(e.originator) as SipCallEnd['originator'];
-    const statusCode =
-      originator === 'remote' ? ((e.message as { status_code?: number } | null)?.status_code ?? null) : null;
+    const message = e.message as { status_code?: number; getHeader?: (name: string) => string } | null;
+    const statusCode = originator === 'remote' ? (message?.status_code ?? null) : null;
+    // e.g. "Q.850;cause=19;text=..." on the PBX's CANCEL when its ring timeout fires.
+    const reasonHeader = originator === 'remote' ? (message?.getHeader?.('Reason') ?? '') : '';
+    const q850 = /Q\.850;\s*cause=(\d+)/i.exec(reasonHeader);
     const end: SipCallEnd = {
+      direction: this.snapshot.call?.direction ?? 'outgoing',
       originator,
       statusCode,
+      q850Cause: q850 !== null ? Number(q850[1]) : null,
       wasConnected,
       connectionLost: CONNECTION_LOST_CAUSES.has(e.cause),
     };
@@ -307,11 +377,15 @@ export class SipCallService implements CallService {
     const s = this.snapshot;
     if (s.callState === 'idle' || s.callState === 'ended') return;
     const session = this.session;
-    const wasConnected = s.callState === 'connected';
-    this.endCall(
-      endReasonFromSip({ originator: 'system', statusCode: null, wasConnected, connectionLost: true }),
-      { cause },
-    );
+    const end: SipCallEnd = {
+      direction: s.call.direction,
+      originator: 'system',
+      statusCode: null,
+      q850Cause: null,
+      wasConnected: s.callState === 'connected',
+      connectionLost: true,
+    };
+    this.endCall(endReasonFromSip(end), { cause });
     if (session !== null && !session.isEnded()) session.terminate();
   }
 
@@ -392,13 +466,7 @@ export class SipCallService implements CallService {
     ua.on('newRTCSession', (e: RTCSessionEvent) => {
       if (!current()) return;
       // `originator` is a declared enum with no runtime value, so compare its string.
-      if (String(e.originator) === 'remote') {
-        // Incoming calls are built in step C1c. Reject clearly rather than leave the caller ringing.
-        log.debug('IGNORED incoming call: arrives in step C1c', {
-          from: e.session.remote_identity.uri.user,
-        });
-        e.session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
-      }
+      if (String(e.originator) === 'remote') this.onIncomingSession(e.session);
     });
   }
 
