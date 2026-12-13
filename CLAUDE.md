@@ -39,6 +39,7 @@ rather than guessing.
 | Q4 | Is there a TURN relay, or may we deploy one? | Whether calls on mobile data carry audio. |
 | Q5 | May we add a hook to the Asterisk dialplan? | Whether a closed app can be woken at all. |
 | Q6 | What does "one million" mean — registered users or simultaneous calls? | Nothing in the app, but do not let anyone commit to a number. |
+| Q7 | Which Asterisk version does Sonjog's PBX run? | Local testing uses Asterisk 20 LTS (Ubuntu 24.04 package). If theirs differs, PJSIP/WebRTC config and behaviour may need adjusting before the app is pointed at it. |
 
 ---
 

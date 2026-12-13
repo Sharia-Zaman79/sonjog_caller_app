@@ -1,0 +1,14 @@
+# Copy to C:\Users\<you>\.wslconfig, then run:  wsl --shutdown
+#
+# networkingMode=mirrored  WSL shares the PC's network address, so phones on the same
+#                          Wi-Fi reach Asterisk. NAT mode cannot forward UDP (call audio).
+# memory=2GB               leaves RAM for Metro and Android builds.
+# hostAddressLoopback      lets a browser on this PC reach WSL through the PC's own LAN IP;
+#                          without it, calls connect but ICE never completes (no audio).
+
+[wsl2]
+networkingMode=mirrored
+memory=2GB
+
+[experimental]
+hostAddressLoopback=true
