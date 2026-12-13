@@ -72,11 +72,16 @@ window.jssipReady = false;
 $('origin').textContent = `${location.origin}  (secure context: ${window.isSecureContext})`;
 if (location.protocol === 'file:' || !window.isSecureContext) {
   $('origin').className = 'bad';
-  log('ERROR: open this page from http://localhost:8090 (not file:// and not a LAN IP). ' +
-      'The browser blocks the microphone otherwise, and calls would connect with no audio.');
+  log('ERROR: not a secure context, so the browser blocks the microphone and calls would ' +
+      'connect with no audio. On the PC open http://localhost:8090 (not file://). On a phone, ' +
+      'add ' + location.origin + ' to chrome://flags > "Insecure origins treated as secure", ' +
+      'then relaunch Chrome.');
 } else {
   $('origin').className = 'ok';
 }
+// Asterisk runs on the same machine that serves this page, so default to that host.
+// On the PC this is localhost; on a phone it is the PC's LAN IP.
+if (location.hostname) $('ws').value = `ws://${location.hostname}:8088/ws`;
 
 $('micBtn').onclick = async () => {
   log('Asking for microphone permission...');

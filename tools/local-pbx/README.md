@@ -24,7 +24,7 @@ configuration may need adjusting before the app is pointed at their server.
 | `asterisk-conf/` | `http.conf`, `pjsip.conf`, `rtp.conf`, `extensions.conf`. Passwords are placeholders. |
 | `setup.sh` | Installs and configures everything inside Ubuntu. Safe to run again. |
 | `start.cmd` | Starts Ubuntu, Asterisk and the browser test page. Keep its window open. |
-| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088 and UDP 10000–10100 for the local subnet only. Run as administrator. |
+| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088, UDP 10000–10100 and TCP 8090 (test page) for the local subnet only. Run as administrator. |
 | `wslconfig.example` | WSL settings this needs. |
 | `webtest/` | Browser SIP client for proving the server before touching the app. |
 
@@ -71,6 +71,23 @@ microphone there, and calls would connect with no audio.
 Pass: the log shows `ICE: connected`, `Peer connection (DTLS): connected`, and the remote
 audio meter moves. On the server, `asterisk -rx "pjsip show channelstats"` shows packets
 both ways with no loss.
+
+### Phone browser ↔ PC browser
+
+Proves that traffic from a real phone, over the Wi-Fi, reaches Asterisk. The phone and
+the PC must be on the same Wi-Fi, with the phone's mobile data off.
+
+1. Run `firewall-open.ps1` again (it now also opens TCP 8090 for the page), then `start.cmd`.
+   It prints the phone's address: `http://<PC IP>:8090`.
+2. On the phone, Chrome only allows the microphone on `https` or `localhost`. Open
+   `chrome://flags`, find **Insecure origins treated as secure**, enter
+   `http://<PC IP>:8090`, set it to *Enabled* and relaunch Chrome. Enter the address
+   again whenever the PC's IP changes.
+3. Open `http://<PC IP>:8090` on the phone. The server field fills itself in. Register `1002`.
+4. On the PC, register `1001`. Call in both directions, as above.
+
+If the phone cannot open the page while the PC can, check the firewall first, then
+whether the router isolates Wi-Fi clients from each other ("AP isolation").
 
 The page uses a local copy of JsSIP 3.14.0 (the version the app pins) in `webtest/vendor/`,
 built from jsDelivr's ESM bundle. `sdp-transform.js` is wrapped from the project's

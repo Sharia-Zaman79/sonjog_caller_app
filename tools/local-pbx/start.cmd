@@ -15,14 +15,14 @@ if errorlevel 1 (
 )
 for /f "usebackq delims=" %%i in (`powershell -NoProfile -Command "(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi' -ErrorAction SilentlyContinue).IPAddress"`) do set LANIP=%%i
 echo.
-echo  Test page (open in Edge/Chrome):  http://localhost:8090
-echo  Server for the page:              ws://localhost:8088/ws
-echo  Server for phones on the Wi-Fi:   ws://%LANIP%:8088/ws
+echo  Test page on this PC:   http://localhost:8090
+echo  Test page on a phone:   http://%LANIP%:8090   (same Wi-Fi; Chrome flag needed, see README)
+echo  The page fills in the server address by itself.
 echo  Passwords: wsl -d Ubuntu-24.04 -u root -- cat /root/sonjog-test-credentials.txt
 echo  (or ask Claude)
 echo.
 echo  KEEP THIS WINDOW OPEN. Closing it stops the test page,
 echo  and Ubuntu/Asterisk shut down by themselves a little later.
 echo.
-start "" /b python -I -m http.server 8090 --bind 127.0.0.1 --directory "%~dp0webtest" >nul 2>&1
+start "" /b python -I -m http.server 8090 --bind 0.0.0.0 --directory "%~dp0webtest" >nul 2>&1
 wsl.exe -d Ubuntu-24.04 -u root -- sleep infinity
