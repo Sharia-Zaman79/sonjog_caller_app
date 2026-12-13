@@ -25,6 +25,7 @@ differs.**
 - Android first; iOS is a later phase.
 - Sonjog already has a backend. We do **not** build one. They will supply an API
   specification as a JSON file — not yet received, format not yet seen.
+  **Unconfirmed: see Q8.**
 - Voice only. No chat, video, or file transfer.
 - One developer, working on Windows.
 
@@ -40,6 +41,7 @@ rather than guessing.
 | Q5 | May we add a hook to the Asterisk dialplan? | Whether a closed app can be woken at all. |
 | Q6 | What does "one million" mean — registered users or simultaneous calls? | Nothing in the app, but do not let anyone commit to a number. |
 | Q7 | Which Asterisk version does Sonjog's PBX run? | Local testing uses Asterisk 20 LTS (Ubuntu 24.04 package). If theirs differs, PJSIP/WebRTC config and behaviour may need adjusting before the app is pointed at it. |
+| Q8 | Does Sonjog actually run a backend and an Asterisk PBX today, or are they new or only planned? A PBX admin panel exists; nothing yet shows a backend. | Whether step 7 and the push chain use Sonjog's systems, or someone has to build them. Until answered, treat "Sonjog already has a backend" and "existing Asterisk PBX" as unconfirmed. |
 
 ---
 
