@@ -77,6 +77,34 @@ built from jsDelivr's ESM bundle. `sdp-transform.js` is wrapped from the project
 `node_modules/sdp-transform` 2.15.0, because jsDelivr does not serve that version. All are
 MIT-licensed.
 
+## What the caller receives when a call does not connect
+
+Observed on 2026-12-13 with the browser test page (1001 calling 1002) against this
+server's unchanged Asterisk 20.6.0 defaults:
+
+| What happened | Caller received | `DIALSTATUS` | Why |
+|---|---|---|---|
+| Callee pressed *Decline* before answering | `480 Unavailable` | `NO ANSWER` | JsSIP's `terminate()` with no `status_code` rejects an unanswered call with 480 |
+| Nobody answered for 30 s | `603 Decline` | `NO ANSWER` | The dialplan's plain `Hangup()` after `Dial` times out |
+| Callee not registered | `404 Not Found` | `CHANUNAVAIL` | `Dial` finds no contact (cause 3, "No route to destination") |
+| Wrong password at registration | `Authentication Error` | — | Asterisk logs `Failed to authenticate` |
+
+In each of the first three cases the code means something else in CLAUDE.md's SIP table.
+The app could not tell *declined*, *noAnswer*, *unreachable* and *notACustomer* apart.
+A sleeping callee would get `404`, so the app would report "not a Sonjog customer" and
+the wake-up would never start.
+
+None of this is fixed here on purpose. Which code each case produces is decided by
+Sonjog's dialplan, and choosing codes locally would be guessing their answer (Q5, Q7).
+For the app:
+
+- `SipCallService` must send `603` explicitly when the user declines. That is standard
+  SIP and does not depend on Sonjog.
+- Turning a SIP response into an end reason must happen in **one** function, so that
+  Sonjog's answer changes one place.
+- Ask Sonjog which code the caller receives for decline, no answer, busy, callee offline
+  and a number that does not exist.
+
 ## Problems already met
 
 | Symptom | Cause | Fix (already applied) |
