@@ -24,7 +24,7 @@ configuration may need adjusting before the app is pointed at their server.
 | `asterisk-conf/` | `http.conf`, `pjsip.conf`, `rtp.conf`, `extensions.conf`. Passwords are placeholders. |
 | `setup.sh` | Installs and configures everything inside Ubuntu. Safe to run again. |
 | `start.cmd` | Starts Ubuntu, Asterisk and the browser test page. Keep its window open. |
-| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088, UDP 10000–10100 and TCP 8090 (test page) for the local subnet only. Run as administrator. |
+| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088, UDP 10000–10100, TCP 8090 (test page) and TCP 8081 (Metro) for the local subnet only. Run as administrator. |
 | `wslconfig.example` | WSL settings this needs. |
 | `webtest/` | Browser SIP client for proving the server before touching the app. |
 
@@ -57,6 +57,23 @@ configuration may need adjusting before the app is pointed at their server.
 - **Stop:** close the window. Ubuntu and Asterisk stop by themselves a little later.
 - **After switching networks** (router ↔ hotspot): restart `start.cmd`. The IP changes,
   and phones must use the new one. All test devices must be on the same network as the PC.
+
+## The app over Wi-Fi (no USB cable)
+
+The development build normally loads its code from Metro through the USB cable
+(`adb reverse`). It can load it over the Wi-Fi instead. The PC and Metro must still be
+running; only the cable goes.
+
+1. Run `firewall-open.ps1` again (it opens TCP 8081 for Metro, local subnet only).
+2. Start Metro without `--android`: `npx expo start --clear`.
+3. On the phone, open Sonjog Call. If it shows the development launcher, choose
+   *Enter URL manually* and enter `http://<PC IP>:8081` (the IP `start.cmd` prints).
+   It is remembered under *Recently opened*.
+4. The PC's IP changes when the network changes; enter the new one.
+
+For screenshots and logs without a cable (Android 11+): Developer options →
+*Wireless debugging* → *Pair device with pairing code*, then on the PC
+`adb pair <ip:port> <code>` and `adb connect <ip:port>` with the addresses it shows.
 
 ## Browser test (`webtest/`)
 
