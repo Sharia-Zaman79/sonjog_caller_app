@@ -13,6 +13,7 @@ app talks SIP over WebSocket to it exactly as it will to theirs.
 | Extensions | `1001`, `1002`, WebRTC enabled (ICE, DTLS-SRTP, Opus/ulaw) |
 | Audio ports | UDP 10000–10100 |
 | Ring timeout | 30 s, matching `FAKE_TIMINGS.ringTimeout` in the app |
+| RTP timeout | 30 s: a call is hung up when one side sends no audio for that long |
 
 Sonjog's Asterisk version is not yet known (CLAUDE.md, Q7). If it differs, some
 configuration may need adjusting before the app is pointed at their server.
@@ -24,7 +25,8 @@ configuration may need adjusting before the app is pointed at their server.
 | `asterisk-conf/` | `http.conf`, `pjsip.conf`, `rtp.conf`, `extensions.conf`. Passwords are placeholders. |
 | `setup.sh` | Installs and configures everything inside Ubuntu. Safe to run again. |
 | `start.cmd` | Starts Ubuntu, Asterisk and the browser test page. Keep its window open. |
-| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088, UDP 10000–10100, TCP 8090 (test page) and TCP 8081 (Metro) for the local subnet only. Run as administrator. |
+| `firewall-open.ps1` / `firewall-close.ps1` | Opens / removes TCP 8088, UDP 10000–10100, TCP 8090 (test page) and TCP 8081–8082 (Metro) for the local subnet only. Run as administrator. |
+| `start-metro-1001.ps1` | A second Metro on port 8082 whose bundle registers as `1001`, for a second phone. |
 | `wslconfig.example` | WSL settings this needs. |
 | `webtest/` | Browser SIP client for proving the server before touching the app. |
 
@@ -74,6 +76,55 @@ running; only the cable goes.
 For screenshots and logs without a cable (Android 11+): Developer options →
 *Wireless debugging* → *Pair device with pairing code*, then on the PC
 `adb pair <ip:port> <code>` and `adb connect <ip:port>` with the addresses it shows.
+
+## Two phones (app ↔ app)
+
+Each phone needs its own extension, but the app reads its extension from `.env.local`,
+which is baked into the bundle. So each phone loads from its own Metro:
+
+| Phone | Metro | Extension |
+|---|---|---|
+| A | `npx expo start` on 8081 | from `.env.local` (`1002`) |
+| B | `start-metro-1001.ps1` on 8082 | `1001` |
+
+1. Install the development build on phone B once, over USB: `npx expo run:android --no-bundler`
+   with only phone B attached.
+2. Run `firewall-open.ps1` again (it opens TCP 8082 too).
+3. With `start.cmd` running, run `start-metro-1001.ps1` in a normal PowerShell and keep
+   its window open. It reads the `1001` password from Ubuntu and gives this Metro its own
+   cache folder, so the two bundles never mix.
+4. On phone B, enter `http://<PC IP>:8082` in the development launcher. On phone A, keep
+   using 8081. A phone that opens the other phone's Metro registers as the same extension
+   and pushes the other phone off (`max_contacts=1`).
+5. Close the browser test page first: it holds `1001` or `1002` too.
+
+Both phones must be on the **same Wi-Fi network** as the PC, not only the same address
+range: two routers can both hand out `192.168.0.x`. Compare the network name.
+
+### Results (2026-12-14)
+
+Redmi Note 10 Pro (Android 12) as `1002`, Nothing Phone (3a) Lite (Android 16) as
+`1001`, same Wi-Fi, logs taken from phone B:
+
+| Test | Result |
+|---|---|
+| Call, answer, hang up, both directions | Pass. Opus, 0 % loss, jitter 2–19 ms, RTT 14–17 ms |
+| Mute, speaker | Pass. 48 s of mute did not trigger the RTP timeout: a muted track still sends packets |
+| Callee declines | The app sends `603`; the caller receives `403` (see the table below) and shows **"Call failed, try again"**, which is wrong |
+| Caller hangs up while ringing | Pass. Caller: "Cancelled". Callee: *cancelled*, "Missed call" |
+| Nobody answers for 30 s | Callee: CANCEL with cause 0, "Missed call". Caller: `603` with cause 16, so the app shows **"Call declined"**, which is wrong |
+| Phone A's Wi-Fi drops mid-call | Phone A: "Call dropped, connection lost". Phone B, before `rtp_timeout`: stayed "connected" with silence indefinitely. After: Asterisk hung up 30 s later (`lack of audio RTP activity`) and phone B received a BYE with Q.850 cause **44**, shown as an ordinary "Call ended". A normal hang-up carries cause 16 |
+| Phone B's screen locked | Within a minute Android cut the WebSocket and froze the app. A call to it got `404`, and the caller showed "Number is not on Sonjog". On unlock it registered again by itself |
+| 5-minute call | Pass. No drop |
+
+What this shows:
+
+- Audio goes through Asterisk, not phone to phone. Phone B's ICE peer is Asterisk, so
+  phone B cannot tell when phone A disappears. Only the PBX can, which is why
+  `rtp_timeout` belongs on Sonjog's PBX too.
+- A locked phone is unreachable without push. This is what step 5 (FCM wake-up) is for.
+- A registered user who is offline must not produce `404`. Sonjog's dialplan should wake
+  the user and, if that fails, answer `480`, so the app can say "unreachable".
 
 ## Browser test (`webtest/`)
 
@@ -155,6 +206,8 @@ For the app:
 | Call connects, `ICE: checking` never completes | The PC cannot reach WSL through its own LAN IP | `hostAddressLoopback=true` in `.wslconfig` |
 | `apt` fails with `Hash Sum mismatch` | Mobile network altered plain-HTTP downloads | HTTPS mirror in `setup.sh` |
 | Page buttons do nothing | JsSIP failed to load from the CDN | Local copy in `webtest/vendor/` |
+| A call stays "connected" after the other phone loses its network | Asterisk does not watch for missing audio by default | `rtp_timeout=30` in `pjsip.conf` |
+| Phone shows `Host unreachable` for Metro while the PC is up | The phone was on a different Wi-Fi network with the same `192.168.0.x` range | Join the PC's network (compare the network name) |
 
 ## What this does not test
 
