@@ -6,3 +6,8 @@
  * event registration — has a place to live before the router starts.
  */
 import 'expo-router/entry';
+
+import { startPushTokenWatch } from './src/call/pushToken';
+
+// Runs on every start, including when a push wakes a closed app and no screen mounts.
+startPushTokenWatch();

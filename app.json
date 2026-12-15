@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "net.sonjog",
+      "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.CAMERA"
       ],
@@ -27,7 +28,13 @@
     "plugins": [
       "expo-dev-client",
       "@config-plugins/react-native-webrtc",
-      "expo-router"
+      "expo-router",
+      [
+        "expo-callkit-telecom",
+        {
+          "incomingCallTimeout": 30
+        }
+      ]
     ]
   }
 }
