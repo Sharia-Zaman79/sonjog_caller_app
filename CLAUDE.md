@@ -29,7 +29,10 @@ differs.**
   CloudPBX now (see "Current integration target" below). Later the app moves to Sonjog's
   dedicated backend, server and PBX under the **same domain**, so the app's address
   should not change. Keep everything server-specific in one place so that move is cheap.
-- Voice only. No chat, video, or file transfer.
+- **Voice first, video later** (CEO, 2026-12-15). Finish voice completely first, then add
+  video calls as a later phase. Until then, video stays off: `CAMERA` stays blocked in
+  `app.json`, and calls use `video: false`. Do not design anything that would block adding
+  video later. No chat or file transfer.
 - One developer, working on Windows.
 
 **Open — do not invent answers to these.** If a task needs one of these, say so and stop
@@ -326,6 +329,7 @@ stops all progress.
 | 6 | Real SIP: replace `FakeCallService` with `SipCallService` | Q1, Q2, Q4, test extensions |
 | 7 | `ApiClient` + `FakeApiClient` built from the API spec, then the real API: sign-up, verification, sign-in, number lookup. Not built earlier, because anything written before the spec arrives would be guesswork. | The API spec |
 | 8 | Hardening on real networks and real handsets. Review the merged manifest and strip permissions we do not use. `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` come from the Expo template, and a voice app should not ship them. | 6 and 7 |
+| 9 | **Video calls** (later phase, after voice is complete). Covers camera permission and a native rebuild, a video UI (local and remote view, camera on/off, front/back), video state in `CallService`, video codecs (VP8/H.264) enabled on the server, and bandwidth and TURN cost on mobile data. | Voice done, server video codecs |
 
 **Sonjog has asked for the GUI first, with working navigation so the flow can be
 understood.** That is steps 0 to 4, and none of them are blocked. Build the
