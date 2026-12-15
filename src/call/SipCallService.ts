@@ -88,6 +88,14 @@ export class SipCallService implements CallService {
   /** The JsSIP session of the current call, or `null` when there is none (or it is still being set up). */
   private session: RTCSession | null = null;
   private callCounter = 0;
+  /**
+   * FCM token for push wake-up (RFC 8599). Sent as `pn-*` parameters inside the
+   * REGISTER Contact URI, where the CloudPBX's Kamailio reads it to wake a closed app.
+   */
+  private pushToken: string | null = null;
+  /** Random user and host for our Contact URI, kept for the life of the service. */
+  private readonly contactUser = JsSIP.Utils.createRandomToken(8);
+  private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
 
   constructor(private readonly config: SipConfig) {
     installWebrtcGlobals();
@@ -124,12 +132,42 @@ export class SipCallService implements CallService {
     // A fresh user agent for every attempt, so nothing from a failed one carries over.
     this.stopUa();
     if (!this.setRegistration('registering')) return;
+    this.startUa();
+  };
 
+  /**
+   * Sets the push token sent with REGISTER. Not part of CallService: only the call
+   * layer's wiring (src/call/index.ts) calls it, never a screen.
+   *
+   * A new token needs a new REGISTER. When the line is free the user agent is replaced
+   * at once; during a call the token waits for the next registration, because
+   * replacing the user agent would end the call.
+   */
+  setPushToken = (token: string | null): void => {
+    if (token === this.pushToken) return;
+    this.pushToken = token;
+    const state = this.snapshot.registrationState;
+    if (this.ua === null || state === 'unregistered' || state === 'failed') {
+      log.debug('push token stored; sent with the next REGISTER', { hasToken: token !== null });
+      return;
+    }
+    if (hangUpReason(this.snapshot) !== null) {
+      log.debug('push token changed during a call; sent with the next REGISTER');
+      return;
+    }
+    log.debug('push token changed: re-registering', { hasToken: token !== null });
+    this.stopUa();
+    this.startUa();
+  };
+
+  /** Creates and starts a user agent for the current state. Fails into `failed`. */
+  private startUa(): void {
     let ua: JsSIP.UA;
     try {
       ua = new JsSIP.UA({
         sockets: [new JsSIP.WebSocketInterface(this.config.server)],
         uri: this.uri(),
+        contact_uri: this.contactUri(),
         authorization_user: this.config.extension,
         password: this.config.password,
         register: true,
@@ -145,7 +183,7 @@ export class SipCallService implements CallService {
     this.ua = ua;
     this.attachUaHandlers(ua);
     ua.start();
-  };
+  }
 
   unregister = (): void => {
     if (this.snapshot.registrationState === 'unregistered') {
@@ -535,6 +573,17 @@ export class SipCallService implements CallService {
 
   private uri(): string {
     return `sip:${this.config.extension}@${this.config.domain}`;
+  }
+
+  /**
+   * Our Contact URI. With a push token it carries the RFC 8599 parameters inside the
+   * URI, as the CloudPBX guide shows: `pn-provider=fcm;pn-prid=<token>`. `pn-param` is
+   * left out: the guide says Kamailio ignores it.
+   */
+  private contactUri(): string {
+    const base = `sip:${this.contactUser}@${this.contactHost};transport=ws`;
+    if (this.pushToken === null) return base;
+    return `${base};pn-provider=fcm;pn-prid=${this.pushToken}`;
   }
 
   /** Stops and forgets the current user agent. Its later events are ignored. */
