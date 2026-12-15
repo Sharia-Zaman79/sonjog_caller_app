@@ -25,7 +25,10 @@ differs.**
 - Android first; iOS is a later phase.
 - Sonjog already has a backend. We do **not** build one. They will supply an API
   specification as a JSON file — not yet received, format not yet seen.
-  **Unconfirmed: see Q8.**
+- **Integration target, decided by the CEO on 2026-12-15:** integrate fully with Sonjog's
+  CloudPBX now (see "Current integration target" below). Later the app moves to Sonjog's
+  dedicated backend, server and PBX under the **same domain**, so the app's address
+  should not change. Keep everything server-specific in one place so that move is cheap.
 - Voice only. No chat, video, or file transfer.
 - One developer, working on Windows.
 
@@ -34,14 +37,56 @@ rather than guessing.
 
 | # | Question | What it decides |
 |---|---|---|
-| Q1 | Is WebRTC enabled on Sonjog's Asterisk (`webrtc=yes`, WebSocket transport, DTLS cert)? | If yes, SIP travels over WebSocket and JsSIP works. If no, the whole call layer changes. |
-| Q2 | Does the backend return SIP credentials to the app at sign-in? | How the app registers with the PBX at all. |
-| Q3 | Does Sonjog's backend already send FCM push for incoming calls, and in what payload shape? | The payload shape matters — see the push section below. |
-| Q4 | Is there a TURN relay, or may we deploy one? | Whether calls on mobile data carry audio. |
-| Q5 | May we add a hook to the Asterisk dialplan? | Whether a closed app can be woken at all. |
+| Q1 | Is WebRTC enabled on Sonjog's PBX (WebSocket transport, DTLS cert)? | **Answered yes for the CloudPBX** (WSS on 443, tested 2026-12-14). Re-check on the dedicated server. |
+| Q2 | Does the backend return SIP credentials to the app at sign-in? | How the app registers with the PBX at all. Still open. Today test credentials sit in `.env.local`. |
+| Q3 | How does the incoming-call push work, and in what payload shape? | **Partly answered:** on the CloudPBX, Kamailio itself sends the FCM push (tsilo + RFC 8599), not a separate backend. Firebase project and payload: see "Current integration target". **The payload shape is still unknown**, and it must match what `expo-callkit-telecom` parses. |
+| Q4 | Is there a TURN relay, or may we deploy one? | **Answered for the CloudPBX:** Coturn 4.6 runs there. Mobile-data audio is still untested. |
+| Q5 | Can the PBX wake a closed app? | **Answered for the CloudPBX:** Kamailio tsilo suspends the INVITE, pushes, and resumes when the app registers. No dialplan hook is needed there. |
 | Q6 | What does "one million" mean — registered users or simultaneous calls? | Nothing in the app, but do not let anyone commit to a number. |
-| Q7 | Which Asterisk version does Sonjog's PBX run? | Local testing uses Asterisk 20 LTS (Ubuntu 24.04 package). If theirs differs, PJSIP/WebRTC config and behaviour may need adjusting before the app is pointed at it. |
-| Q8 | Does Sonjog actually run a backend and an Asterisk PBX today, or are they new or only planned? A PBX admin panel exists; nothing yet shows a backend. | Whether step 7 and the push chain use Sonjog's systems, or someone has to build them. Until answered, treat "Sonjog already has a backend" and "existing Asterisk PBX" as unconfirmed. |
+| Q7 | Which software and versions does Sonjog's PBX run? | **Answered for the CloudPBX:** Kamailio 6.0 (SIP core), RTPEngine 13.5 (media), Asterisk 22 (prompts and voicemail only). Local testing still uses Asterisk 20. Ask whether the dedicated server runs the same stack. |
+| Q8 | Does Sonjog run a backend and a PBX today? | **Answered yes (2026-12-15):** the CloudPBX, with a FastAPI backend. Whether its API serves app sign-up and login is still open (Q2, step 7). |
+
+---
+
+## Current integration target (interim)
+
+**This section describes Sonjog's CloudPBX as of 2026-12-15. It will change when Sonjog
+moves to its dedicated server.** The CEO said the domain stays the same, so the app's
+address should not change. Re-check everything below on the new server before relying on
+it there.
+
+| Item | CloudPBX today |
+|---|---|
+| Domain and WebSocket | `wss://cloudpbx.sonjog.net/ws`. The SIP domain and digest realm are the same host. |
+| SIP core | Kamailio 6.0: registrar, routing, auth, brute-force bans |
+| Media | RTPEngine 13.5 anchors the audio and handles DTLS-SRTP. Coturn 4.6 provides TURN. |
+| Asterisk 22 | Prompts (for example no balance) and voicemail only. Not the call router. |
+| Backend | FastAPI + MySQL + Redis, with JWT REST APIs. App sign-up and login API not yet seen. |
+| Accounts | Provisioned in the admin panel. The SIP username (`usr_xxxxxxxx`) differs from the number (DID). The app registers with the SIP username and dials the DID. |
+| Push | Kamailio tsilo + FCM HTTP v1, Firebase project `cloudpbx-voice-prod`. Tokens are taken from the REGISTER Contact (RFC 8599 `pn-*` params; JsSIP: `registrator().setExtraContactParams`). Push types seen: incoming call, `CALL_CANCEL`, `VOICEMAIL_NEW`. |
+| Billing | Prepaid. Calls are charged per minute, and CNXCC cuts a call when the balance runs out. The CEO wants app-to-app calls free, but the ONNET rate is not yet zero. |
+
+**Tested on 2026-12-14 and 2026-12-15:**
+
+- Registration.
+- Calls both ways: app to browser softphone, and app to app on two phones.
+- Ring, answer, two-way audio, mute, speaker, hang up.
+- No code changes were needed, only `.env.local`.
+- With the screen locked, calls arrive only while the phone is charging. On battery the app is frozen and the caller gets "unavailable". Push (step 5) is needed.
+
+**Still unknown, asked of the CloudPBX developer:**
+
+- The FCM payload shape.
+- The exact `pn-provider`, `pn-prid` and `pn-param` values.
+- How long tsilo holds the call.
+- `google-services.json` for `net.sonjog` in `cloudpbx-voice-prod`.
+- Whether the dedicated server keeps the same software and Firebase project.
+
+**Rules while on the CloudPBX:**
+
+- It is a live system. Never use the admin panel for anything but reading, and creating test accounts the CEO allowed.
+- Never put admin credentials in the app, in git or in chat.
+- Kamailio bans an IP after 5 failed auths in 5 minutes. Stop after 2 failed registrations and check the credentials.
 
 ---
 
@@ -157,6 +202,10 @@ call immediately. The phone rings in about a second.
 7. The phone rings.
 
 Two to five seconds end to end. WhatsApp is the same, for the same reason.
+
+On the CloudPBX, steps 3–6 are done by Kamailio itself: tsilo holds the INVITE, Kamailio
+sends the FCM push to the token the app gave in its REGISTER, and it resumes the call
+when the app registers. See "Current integration target".
 
 **Why push is not optional:** a closed app holds no connection of its own. Only the
 operating system keeps one alive, and a push notification is the only way to borrow it.
