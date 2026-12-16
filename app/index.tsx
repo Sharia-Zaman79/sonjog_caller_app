@@ -16,8 +16,8 @@ import { strings } from '../src/i18n/strings';
 import { filterDialInput } from '../src/lib/dialInput';
 import { ensureCallPermissions } from '../src/lib/permissions';
 import { colors, sizes, spacing, typography } from '../src/theme/theme';
+import { useCallReadiness } from '../src/lib/callReadiness';
 import { DemoPanel } from '../src/ui/DemoPanel';
-import { DeviceSettingsTestPanel } from '../src/ui/DeviceSettingsTestPanel';
 import { DialKey } from '../src/ui/DialKey';
 import { RegistrationIndicator } from '../src/ui/RegistrationIndicator';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
@@ -43,6 +43,8 @@ export default function DialPadScreen() {
   const { registrationState, callState, call, actions } = callService;
   const [number, setNumber] = useState('');
   const keySize = keySizeFor(useWindowDimensions().width);
+  /** Phone settings an incoming call depends on; the settings button warns when one is off. */
+  const readiness = useCallReadiness();
 
   // Connect to the PBX when the dial pad first appears. Mount only: if the demo tool
   // later takes the app offline, it stays offline until "Reconnect" is pressed.
@@ -50,7 +52,8 @@ export default function DialPadScreen() {
   useEffect(() => {
     if (callService.registrationState === 'unregistered') actions.register();
     // Ask for the microphone and notifications now, not when a call arrives (src/lib/permissions.ts).
-    void ensureCallPermissions();
+    // Then read the settings again, so the warning reflects what the user just chose.
+    void ensureCallPermissions().then(readiness.refresh);
   }, []); // Mount only, on purpose. See above.
 
   // Open the call screen when the service reports a new outgoing call, not when the
@@ -95,7 +98,23 @@ export default function DialPadScreen() {
           <Text style={styles.appName} accessibilityRole="header">
             {strings.appName}
           </Text>
-          <RegistrationIndicator state={registrationState} />
+          <View style={styles.appBarEnd}>
+            <RegistrationIndicator state={registrationState} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                readiness.needsAction ? strings.callSettings.openNeedsAction : strings.callSettings.open
+              }
+              onPress={() => router.push('/call-settings')}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
+            >
+              <MaterialIcons
+                name={readiness.needsAction ? 'error' : 'settings'}
+                size={sizes.iconButtonIcon}
+                color={readiness.needsAction ? colors.statusWarn : colors.textSecondary}
+              />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.main}>
@@ -165,7 +184,6 @@ export default function DialPadScreen() {
         </View>
 
         <DemoPanel />
-        <DeviceSettingsTestPanel />
       </ScrollView>
     </SafeAreaView>
   );
@@ -189,6 +207,23 @@ const styles = StyleSheet.create({
   appName: {
     ...typography.title,
     color: colors.textPrimary,
+  },
+  appBarEnd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    // Pull the icon button's padding to the screen edge, so its icon lines up with the content.
+    marginRight: -spacing.md,
+  },
+  iconButton: {
+    width: sizes.iconButton,
+    height: sizes.iconButton,
+    borderRadius: sizes.iconButton / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconButtonPressed: {
+    backgroundColor: colors.surfacePressed,
   },
   main: {
     flex: 1,

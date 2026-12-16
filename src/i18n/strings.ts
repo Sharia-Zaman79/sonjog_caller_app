@@ -10,6 +10,7 @@
  * sees an enum name.
  */
 import type { CallEndReason, RegistrationState, RemoteEndReason } from '../call/types';
+import type { ReadinessItemId } from '../lib/callReadiness';
 
 /** A scripted outcome in the demo tool: a remote end reason, or a normal connected call. */
 export type DemoOutcome = RemoteEndReason | 'connects';
@@ -105,6 +106,52 @@ export const strings = {
     noAnswer: 'Missed call',
     cancelled: 'Missed call',
   } satisfies Partial<Record<CallEndReason, string>>,
+
+  /**
+   * Call settings: the phone settings an incoming call depends on. Plain words for
+   * people who never open Android settings; each line says what goes wrong without it.
+   */
+  callSettings: {
+    title: 'Call settings',
+    back: 'Back',
+    /** Dial pad button, and its screen-reader name when something needs attention. */
+    open: 'Call settings',
+    openNeedsAction: 'Call settings. Some settings need your attention.',
+    intro: 'So your phone rings for Sonjog calls, even when the app is closed or the screen is locked.',
+    xiaomiHeading: 'Also on Xiaomi, Redmi and POCO phones',
+    xiaomiIntro: "These phones can stop calls from ringing. We can't check these settings for you, so please check each one once.",
+    turnOn: 'Turn on',
+    openSettings: 'Open',
+    statusOk: 'On',
+    statusNeedsAction: 'Off',
+    statusUnknown: 'Check once',
+    items: {
+      notifications: {
+        title: 'Notifications',
+        description: 'Without this, incoming calls are not shown.',
+      },
+      fullScreen: {
+        title: 'Full-screen calls',
+        description: 'Shows the call over the lock screen, not just as a small notification.',
+      },
+      microphone: {
+        title: 'Microphone',
+        description: 'So the other person can hear you.',
+      },
+      xiaomiAutostart: {
+        title: 'Autostart',
+        description: 'Turn on Sonjog Call, so a call can wake the app.',
+      },
+      xiaomiPopups: {
+        title: 'Lock screen and pop-ups',
+        description: 'Allow "Show on Lock screen" and "Display pop-up windows while running in the background".',
+      },
+      xiaomiBattery: {
+        title: 'Battery saver',
+        description: 'Choose "No restrictions", so calls still ring on battery.',
+      },
+    } satisfies Record<ReadinessItemId, { title: string; description: string }>,
+  },
 
   /** A call that connected and then ended normally also shows how long it lasted. */
   endedWithDuration: (message: string, duration: string) => `${message} · ${duration}`,

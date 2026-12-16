@@ -14,7 +14,7 @@ import { createLogger } from './logger';
 const log = createLogger('Permissions');
 
 /** Android 13 (API 33): the first version where notifications need a runtime permission. */
-const NOTIFICATION_PERMISSION_SINCE_API = 33;
+export const NOTIFICATION_PERMISSION_SINCE_API = 33;
 
 const openRequests = new Map<Permission, Promise<boolean>>();
 

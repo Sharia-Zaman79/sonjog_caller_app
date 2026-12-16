@@ -111,6 +111,13 @@ export const sizes = {
   avatar: 112,
   avatarIcon: 56,
   statusDot: 10,
+  /** Icon-only buttons in an app bar (back, call settings): the 48 dp touch target. */
+  iconButton: 48,
+  iconButtonIcon: 24,
+  /** Status icon on a call-settings row. */
+  statusIcon: 24,
+  /** Pill buttons such as "Turn on". */
+  pillButtonHeight: 40,
 } as const;
 
 const tabular: TextStyle['fontVariant'] = ['tabular-nums'];
