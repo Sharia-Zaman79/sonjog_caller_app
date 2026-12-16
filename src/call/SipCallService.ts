@@ -57,6 +57,18 @@ const CONNECTION_LOST_CAUSES: ReadonlySet<string> = new Set([
   JsSIP.C.causes.RTP_TIMEOUT,
 ]);
 
+/**
+ * How long a connected call may stay without an audio path while it tries to get one
+ * back. The CloudPBX's RTPEngine ends a silent call after about 16 s anyway.
+ */
+const MEDIA_RECOVERY_TIMEOUT_MS = 20_000;
+
+/** ICE "disconnected" often recovers by itself within a moment; restart only if it has not. */
+const ICE_DISCONNECTED_GRACE_MS = 2_000;
+
+/** A re-INVITE with no answer by then is treated as lost, so the next chance may send another. */
+const ICE_RESTART_ANSWER_WAIT_MS = 8_000;
+
 /** The parts of a react-native-webrtc peer connection used here. JsSIP types it loosely. */
 interface PeerConnectionLike {
   readonly iceConnectionState: string;
@@ -102,6 +114,16 @@ export class SipCallService implements CallService {
   private systemAnswer: { serverCallId: string; callerId: string; expiresAt: number } | null = null;
   /** A pushed call ringing in the system UI right now, not yet answered. Set by the bridge. */
   private systemRinging: { serverCallId: string; callerId: string } | null = null;
+  /**
+   * A connected call whose audio path broke, usually because the phone changed network
+   * (Wi-Fi ↔ mobile data) and so its IP address. See beginMediaRecovery().
+   */
+  private mediaRecovery: {
+    readonly callId: string;
+    readonly timer: ReturnType<typeof setTimeout>;
+    /** A re-INVITE is out and its answer not yet in. */
+    restarting: boolean;
+  } | null = null;
   /** SIP Call-ID of the INVITE for the current incoming call, to match it with its push. */
   private incomingCallId: string | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
@@ -511,9 +533,22 @@ export class SipCallService implements CallService {
         const pc = e.peerconnection as unknown as PeerConnectionLike;
         pc.addEventListener('iceconnectionstatechange', () => {
           if (!current()) return;
-          log.debug(`ICE ${pc.iceConnectionState}`);
-          // "disconnected" often recovers on its own; "failed" does not.
-          if (pc.iceConnectionState === 'failed') this.endFromNetwork('ICE failed');
+          const state = pc.iceConnectionState;
+          log.debug(`ICE ${state}`);
+          if (state === 'connected' || state === 'completed') {
+            this.endMediaRecovery('audio path is up');
+          } else if (state === 'disconnected') {
+            // Often recovers by itself; if not, get a new path.
+            setTimeout(() => {
+              if (current() && pc.iceConnectionState === 'disconnected') {
+                this.beginMediaRecovery(callId, 'ICE still disconnected');
+              }
+            }, ICE_DISCONNECTED_GRACE_MS);
+          } else if (state === 'failed') {
+            // A connected call tries to recover; one that never connected has nothing to recover.
+            if (this.snapshot.callState === 'connected') this.beginMediaRecovery(callId, 'ICE failed');
+            else this.endFromNetwork('ICE failed');
+          }
         });
       },
       failed: (e) => this.onSessionEnd(callId, e, false),
@@ -538,6 +573,70 @@ export class SipCallService implements CallService {
       connectionLost: CONNECTION_LOST_CAUSES.has(e.cause),
     };
     this.endCall(endReasonFromSip(end), { cause: e.cause, ...end });
+  }
+
+  // ── Audio path recovery (network change during a call) ─────────────────────
+
+  /**
+   * The audio path of a connected call broke. When the phone changes network its IP
+   * address changes, and the old path cannot come back. Asks for a new one with an ICE
+   * restart (a re-INVITE with fresh candidates) as soon as the WebSocket is up again,
+   * and ends the call as `networkLost` if no path is back within
+   * MEDIA_RECOVERY_TIMEOUT_MS.
+   */
+  private beginMediaRecovery(callId: string, why: string): void {
+    if (this.snapshot.callState !== 'connected' || !this.isCurrentCall(callId)) return;
+    if (this.mediaRecovery === null) {
+      log.debug('audio path lost; recovering', { why });
+      const timer = setTimeout(() => {
+        if (this.mediaRecovery?.callId !== callId) return;
+        this.mediaRecovery = null;
+        this.endFromNetwork('audio path did not recover');
+      }, MEDIA_RECOVERY_TIMEOUT_MS);
+      this.mediaRecovery = { callId, timer, restarting: false };
+    }
+    this.tryIceRestart();
+  }
+
+  /** Sends the ICE-restart re-INVITE if a recovery is pending and the line can carry it. */
+  private tryIceRestart(): void {
+    const recovery = this.mediaRecovery;
+    const session = this.session;
+    if (recovery === null || session === null || recovery.restarting) return;
+    if (this.ua?.isConnected() !== true) {
+      log.debug('ICE restart waits for the WebSocket');
+      return;
+    }
+    if (!session.isReadyToReOffer()) {
+      log.debug('ICE restart: the session cannot re-offer yet');
+      return;
+    }
+    recovery.restarting = true;
+    log.debug('ICE restart: sending re-INVITE');
+    const answerTimer = setTimeout(() => {
+      if (this.mediaRecovery === recovery && recovery.restarting) {
+        log.debug('ICE restart: no answer; may try again');
+        recovery.restarting = false;
+      }
+    }, ICE_RESTART_ANSWER_WAIT_MS);
+    const sent = session.renegotiate({ rtcOfferConstraints: { iceRestart: true } }, () => {
+      clearTimeout(answerTimer);
+      if (this.mediaRecovery === recovery) recovery.restarting = false;
+      log.debug('ICE restart: answer received');
+    });
+    if (!sent) {
+      clearTimeout(answerTimer);
+      recovery.restarting = false;
+      log.debug('ICE restart: JsSIP refused to renegotiate');
+    }
+  }
+
+  private endMediaRecovery(why: string): void {
+    const recovery = this.mediaRecovery;
+    if (recovery === null) return;
+    clearTimeout(recovery.timer);
+    this.mediaRecovery = null;
+    log.debug('audio path recovered', { why });
   }
 
   /** The media path or the connection failed: end the call from this side. */
@@ -588,12 +687,18 @@ export class SipCallService implements CallService {
     });
 
     ua.on('connected', () => {
-      if (current()) log.debug('websocket connected');
+      if (!current()) return;
+      log.debug('websocket connected');
+      // Back after a drop during a call: now the ICE-restart re-INVITE can go out.
+      this.tryIceRestart();
     });
 
     ua.on('disconnected', (e) => {
       if (!current()) return;
       log.debug('websocket disconnected', { error: e.error, code: e.code, reason: e.reason });
+      // During a call this usually means the network changed, and the audio path with it.
+      const s = this.snapshot;
+      if (s.callState === 'connected') this.beginMediaRecovery(s.call.id, 'websocket lost');
       const state = this.snapshot.registrationState;
       if (state === 'registering') this.setRegistration('failed', { cause: 'websocket disconnected' });
       else if (state === 'registered') this.setRegistration('retrying', { cause: 'websocket disconnected' });
@@ -665,6 +770,10 @@ export class SipCallService implements CallService {
     const s = this.snapshot;
     if (s.callState === 'idle' || s.callState === 'ended') return;
     this.session = null;
+    if (this.mediaRecovery !== null) {
+      clearTimeout(this.mediaRecovery.timer);
+      this.mediaRecovery = null;
+    }
     this.stopCallAudio();
     const call: EndedCall = { ...s.call, endReason: reason, endedAt: Date.now() };
     // Mute and speaker belong to a call; they reset when it ends.
