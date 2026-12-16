@@ -70,6 +70,7 @@ export default function DialPadScreen() {
   useEffect(() => {
     if (!isFocused || call === null || call.direction !== 'incoming' || callState !== 'ringing') return;
     if (call.answeredInSystemUi === true) return; // Already answered; the effect above opens the call.
+    if (call.ringsInSystemUi === true) return; // The system's incoming-call UI is already ringing.
     if (openedIncomingId.current === call.id) return;
     openedIncomingId.current = call.id;
     router.push({ pathname: '/incoming', params: { number: call.number } });

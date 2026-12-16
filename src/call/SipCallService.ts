@@ -99,6 +99,8 @@ export class SipCallService implements CallService {
    * Set by the system-call bridge; the matching INVITE is answered without ringing.
    */
   private systemAnswer: { serverCallId: string; callerId: string; expiresAt: number } | null = null;
+  /** A pushed call ringing in the system UI right now, not yet answered. Set by the bridge. */
+  private systemRinging: { serverCallId: string; callerId: string } | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
@@ -172,6 +174,15 @@ export class SipCallService implements CallService {
    * Not part of CallService: only the system-call bridge calls it, never a screen.
    */
   expectSystemAnswer = (serverCallId: string, callerId: string, waitMs: number): void => {
+    this.systemRinging = null;
+    // Its INVITE may already be here, ringing only in the system UI: answer it now.
+    const s = this.snapshot;
+    if (s.callState === 'ringing' && s.call.ringsInSystemUi === true && this.session !== null) {
+      const call: ActiveCall = { ...s.call, answeredInSystemUi: true };
+      this.commit({ ...this.flags(), callState: 'ringing', call }, { answered: true, inviteAlreadyHere: true });
+      void this.answerCall(this.session, call.id);
+      return;
+    }
     this.systemAnswer = { serverCallId, callerId, expiresAt: Date.now() + waitMs };
     log.debug('answered in system UI; waiting for the INVITE', { serverCallId, callerId });
     const state = this.snapshot.registrationState;
@@ -180,6 +191,15 @@ export class SipCallService implements CallService {
       this.setRegistration('registering');
       this.startUa();
     }
+  };
+
+  /**
+   * Tells the service which pushed call is ringing in the system UI (or `null` when none),
+   * so its INVITE, if the app is opened meanwhile, does not open a second ringing screen.
+   * Not part of CallService: only the system-call bridge calls it.
+   */
+  setSystemRinging = (info: { serverCallId: string; callerId: string } | null): void => {
+    this.systemRinging = info;
   };
 
   /** Forgets a system answer whose INVITE never came, or whose call ended in the system UI. */
@@ -380,9 +400,22 @@ export class SipCallService implements CallService {
     this.clearEndedIfPresent();
     const inviteCallId = request.call_id;
     const answered = this.takeSystemAnswer(inviteCallId, number);
+    const ringing = this.systemRinging;
+    const ringsInSystemUi =
+      !answered && ringing !== null && (inviteCallId === ringing.serverCallId || number === ringing.callerId);
+    if (ringsInSystemUi) {
+      log.debug('INVITE for a call ringing in the system UI', {
+        inviteCallId,
+        pushCallId: ringing?.serverCallId,
+        sameCallId: inviteCallId === ringing?.serverCallId,
+      });
+    }
+    const base = this.newCall(number, 'incoming');
     const call: ActiveCall = answered
-      ? { ...this.newCall(number, 'incoming'), answeredInSystemUi: true }
-      : this.newCall(number, 'incoming');
+      ? { ...base, answeredInSystemUi: true }
+      : ringsInSystemUi
+        ? { ...base, ringsInSystemUi: true }
+        : base;
     this.session = session;
     const handlers = this.sessionHandlers(call.id);
     for (const [event, handler] of Object.entries(handlers)) {
@@ -390,7 +423,7 @@ export class SipCallService implements CallService {
     }
     // Normally the dial pad sees this and opens the incoming-call screen, which rings.
     // Already answered on the lock screen: no ringing, answer at once.
-    this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming', answered });
+    this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming', answered, ringsInSystemUi });
     if (answered) void this.answerCall(session, call.id);
   }
 

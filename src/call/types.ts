@@ -62,6 +62,12 @@ interface CallBase {
    * and goes straight to the call screen.
    */
   readonly answeredInSystemUi?: boolean;
+  /**
+   * True when this call is already ringing in the system's incoming-call UI (a push
+   * arrived, then the app was opened and its INVITE came in). The system UI stays the
+   * only ringing screen, so the app does not open its own incoming screen.
+   */
+  readonly ringsInSystemUi?: boolean;
 }
 
 /** A call that has not ended. It has no end reason. */

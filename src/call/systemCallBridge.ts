@@ -7,20 +7,27 @@
  *   Answer tapped  → register, wait for the INVITE the PBX is holding, answer it,
  *                    and tell the system once audio is up.
  *   Call ends      → in either place, end it in the other too.
+ *   App opened while the push still rings → the INVITE arrives in the app, but the
+ *                    system UI stays the only ringing screen. Answer or Decline there
+ *                    acts on that INVITE (Decline sends 603).
  *
  * Started once from src/call/index.ts, outside React, because the answer event can
  * arrive on a cold start with no screen mounted (CLAUDE.md hard rule 8). The library
  * queues that event until this listener exists.
  *
- * Decline on the lock screen does not reach the PBX yet: that is the next step.
+ * Decline on the lock screen with the app still closed does not reach the PBX yet:
+ * that needs Sonjog's decline API (asked).
  */
 import {
   addCallAnsweredListener,
   addCallEndedListener,
+  addCallSessionRemovedListener,
+  addIncomingCallReportedListener,
   endCall,
   failIncomingCallConnected,
   fulfillIncomingCallConnected,
   getActiveCallSession,
+  reportCallEnded,
 } from 'expo-callkit-telecom';
 
 import { createLogger } from '../lib/logger';
@@ -49,6 +56,35 @@ export function startSystemCallBridge(sip: SipCallService): void {
   if (started) return;
   started = true;
   let link: Link | null = null;
+  /** The pushed call ringing in the system UI, not answered yet. */
+  let ringingSystemId: string | null = null;
+
+  const setRinging = (systemId: string | null, info: { serverCallId: string; callerId: string } | null): void => {
+    ringingSystemId = systemId;
+    sip.setSystemRinging(info);
+  };
+
+  /** Reads the system's current call, so a call that rang before JS started is known too. */
+  const refreshRinging = async (): Promise<void> => {
+    const session = await getActiveCallSession();
+    const event = session?.incomingCallEvent;
+    if (session !== null && session.status === 'ringing' && event !== undefined) {
+      if (ringingSystemId !== session.id) {
+        log.debug('call ringing in system UI', { id: session.id, serverCallId: event.serverCallId });
+      }
+      setRinging(session.id, { serverCallId: event.serverCallId, callerId: event.caller.id });
+    } else if (ringingSystemId !== null) {
+      setRinging(null, null);
+    }
+  };
+  const refresh = (): void => {
+    refreshRinging().catch((error: unknown) => log.debug('could not read system call', { error: String(error) }));
+  };
+  refresh();
+  addIncomingCallReportedListener(refresh);
+  addCallSessionRemovedListener(({ id }) => {
+    if (id === ringingSystemId) setRinging(null, null);
+  });
 
   const clearTimer = (l: Link): void => {
     if (l.timer !== null) clearTimeout(l.timer);
@@ -74,6 +110,7 @@ export function startSystemCallBridge(sip: SipCallService): void {
         return;
       }
       if (link !== null) finishSystemCall(link, 'replaced by a newer answer');
+      setRinging(null, null);
       const l: Link = { systemId: id, requestId, sipCallId: null, fulfilled: false, timer: null };
       link = l;
       log.debug('answered in system UI', { id, serverCallId: event.serverCallId, caller: event.caller.id });
@@ -88,6 +125,15 @@ export function startSystemCallBridge(sip: SipCallService): void {
 
   // The user ended the call from the system UI (or the system ended it).
   addCallEndedListener(({ id }) => {
+    // Declined (or timed out) in the system UI while its INVITE is already in the app.
+    if (id === ringingSystemId) {
+      setRinging(null, null);
+      const s = sip.getSnapshot();
+      if (s.callState === 'ringing' && s.call.ringsInSystemUi === true && s.call.answeredInSystemUi !== true) {
+        log.debug('declined in system UI; sending 603', { id });
+        sip.decline();
+      }
+    }
     const l = link;
     if (l === null || l.systemId !== id) return;
     clearTimer(l);
@@ -101,6 +147,15 @@ export function startSystemCallBridge(sip: SipCallService): void {
 
   sip.subscribe(() => {
     const s = sip.getSnapshot();
+    // The caller gave up while the system UI was ringing for an INVITE in the app.
+    if (ringingSystemId !== null && s.callState === 'ended' && s.call.ringsInSystemUi === true) {
+      const id = ringingSystemId;
+      setRinging(null, null);
+      log.debug('SIP call ended while ringing in system UI', { id, reason: s.call.endReason });
+      reportCallEnded(id, 'remoteEnded').catch((error: unknown) =>
+        log.debug('could not end system call', { error: String(error) }),
+      );
+    }
     const l = link;
     if (l === null) return;
     if (l.sipCallId === null && s.call?.answeredInSystemUi === true && s.callState !== 'ended') {
