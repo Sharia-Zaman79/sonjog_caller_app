@@ -62,6 +62,23 @@ export function ensureNotificationPermission(): Promise<boolean> {
   return ensureAndroidPermission(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS, 'notifications');
 }
 
+/** Android 12 (API 31): the first version where Bluetooth devices need a runtime permission. */
+export const BLUETOOTH_PERMISSION_SINCE_API = 31;
+
+/**
+ * True when the app may use a Bluetooth headset, asking the user if it has not decided yet.
+ *
+ * On Android 12+ the call-audio library cannot see a Bluetooth headset without it, and
+ * calls made or answered in the app play through the earpiece instead. Calls answered
+ * from the system call screen are routed by Android itself and do not need it.
+ */
+export function ensureBluetoothPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Platform.Version < BLUETOOTH_PERMISSION_SINCE_API) {
+    return Promise.resolve(true);
+  }
+  return ensureAndroidPermission(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT, 'bluetooth');
+}
+
 /**
  * Asks, one dialog after another, for every permission calling needs. Called when the
  * dial pad opens. Returns nothing: a refusal is handled where the permission is used.
@@ -69,4 +86,5 @@ export function ensureNotificationPermission(): Promise<boolean> {
 export async function ensureCallPermissions(): Promise<void> {
   await ensureMicrophonePermission();
   await ensureNotificationPermission();
+  await ensureBluetoothPermission();
 }

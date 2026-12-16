@@ -94,6 +94,18 @@ function installWebrtcGlobals(): void {
   webrtcGlobalsInstalled = true;
 }
 
+/**
+ * Speaker on, or automatic routing: Bluetooth headset, then wired headset, then earpiece.
+ *
+ * Speaker off must not be `false`: react-native-incall-manager turns `false` into
+ * "force the earpiece", which overrides a connected Bluetooth headset. Its JS maps any
+ * non-boolean to 0, "follow the default route". Its types allow only boolean, hence the cast.
+ */
+function routeCallAudio(speaker: boolean): void {
+  const automatic = null as unknown as boolean;
+  InCallManager.setForceSpeakerphoneOn(speaker ? true : automatic);
+}
+
 export class SipCallService implements CallService {
   private snapshot: CallSnapshot = INITIAL_SNAPSHOT;
   private readonly listeners = new Set<SnapshotListener>();
@@ -407,7 +419,7 @@ export class SipCallService implements CallService {
       return;
     }
     if (this.snapshot.isSpeaker === speaker) return;
-    InCallManager.setForceSpeakerphoneOn(speaker);
+    routeCallAudio(speaker);
     this.snapshot = { ...this.snapshot, isSpeaker: speaker };
     log.debug(`speaker → ${speaker}`);
     this.emit();
@@ -663,10 +675,10 @@ export class SipCallService implements CallService {
 
   // ── Call audio ────────────────────────────────────────────────────────────
 
-  /** Voice-call audio mode: earpiece by default, screen off near the ear. */
+  /** Voice-call audio mode: Bluetooth or earpiece by default, screen off near the ear. */
   private startCallAudio(): void {
     InCallManager.start({ media: 'audio' });
-    InCallManager.setForceSpeakerphoneOn(this.snapshot.isSpeaker);
+    routeCallAudio(this.snapshot.isSpeaker);
   }
 
   private stopCallAudio(): void {
