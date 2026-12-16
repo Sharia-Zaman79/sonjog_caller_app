@@ -21,6 +21,8 @@ import {
 } from '../../modules/device-settings';
 import { createLogger } from './logger';
 import {
+  BLUETOOTH_PERMISSION_SINCE_API,
+  ensureBluetoothPermission,
   ensureMicrophonePermission,
   ensureNotificationPermission,
   NOTIFICATION_PERMISSION_SINCE_API,
@@ -31,6 +33,7 @@ const log = createLogger('CallReadiness');
 export type ReadinessItemId =
   | 'microphone'
   | 'notifications'
+  | 'bluetooth'
   | 'fullScreen'
   | 'xiaomiAutostart'
   | 'xiaomiPopups'
@@ -43,6 +46,13 @@ export interface ReadinessItem {
   readonly id: ReadinessItemId;
   readonly status: ReadinessStatus;
 }
+
+/**
+ * Settings that make calls better but are not needed for a call to ring or be heard.
+ * When off they are listed, but they never raise the warning on the dial pad: a user
+ * without earbuds should not be told something is wrong.
+ */
+export const OPTIONAL_ITEMS: ReadonlySet<ReadinessItemId> = new Set(['bluetooth']);
 
 /** Xiaomi, Redmi and POCO phones all report "xiaomi". */
 function isXiaomi(): boolean {
@@ -72,6 +82,11 @@ export async function readCallReadiness(): Promise<ReadinessItem[]> {
     { id: 'fullScreen', status: status(canUseFullScreenIntent()) },
     { id: 'microphone', status: status(microphone) },
   ];
+  // Granted at install before Android 12, so only listed where the user can refuse it.
+  if (Platform.Version >= BLUETOOTH_PERMISSION_SINCE_API) {
+    const bluetooth = await hasPermission(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+    items.push({ id: 'bluetooth', status: status(bluetooth) });
+  }
   if (isXiaomi()) {
     items.push(
       { id: 'xiaomiAutostart', status: 'unknown' },
@@ -85,6 +100,7 @@ export async function readCallReadiness(): Promise<ReadinessItem[]> {
 const SCREEN_FOR: Record<ReadinessItemId, SettingsScreen> = {
   microphone: 'appDetails',
   notifications: 'notifications',
+  bluetooth: 'appDetails',
   fullScreen: 'fullScreenIntent',
   xiaomiAutostart: 'xiaomiAutostart',
   xiaomiPopups: 'xiaomiOtherPermissions',
@@ -100,6 +116,7 @@ export async function fixReadinessItem(id: ReadinessItemId): Promise<void> {
   // returns at once as refused, and the settings page is the only way left.
   if (id === 'microphone' && (await ensureMicrophonePermission())) return;
   if (id === 'notifications' && (await ensureNotificationPermission())) return;
+  if (id === 'bluetooth' && (await ensureBluetoothPermission())) return;
   const exact = openSettings(SCREEN_FOR[id]);
   log.debug('opened settings', { id, exact });
 }
@@ -110,7 +127,7 @@ export async function fixReadinessItem(id: ReadinessItemId): Promise<void> {
  */
 export function useCallReadiness(): {
   readonly items: readonly ReadinessItem[];
-  /** True when a setting that can be read is off. Unknown ones do not count. */
+  /** True when a required setting that can be read is off. Unknown and optional ones do not count. */
   readonly needsAction: boolean;
   readonly refresh: () => void;
 } {
@@ -131,5 +148,6 @@ export function useCallReadiness(): {
     return () => subscription.remove();
   }, [refresh]);
 
-  return { items, needsAction: items.some((i) => i.status === 'needsAction'), refresh };
+  const needsAction = items.some((i) => i.status === 'needsAction' && !OPTIONAL_ITEMS.has(i.id));
+  return { items, needsAction, refresh };
 }

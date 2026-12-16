@@ -1,6 +1,6 @@
 /**
  * Call settings: every phone setting an incoming call depends on, whether it is on,
- * and a button that opens the place to turn it on.
+ * and a button that opens the place to turn it on. Optional ones (Bluetooth) come last.
  *
  * Read again each time the user comes back from Android settings, so a setting just
  * turned on shows as on at once.
@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { strings } from '../src/i18n/strings';
 import {
   fixReadinessItem,
+  OPTIONAL_ITEMS,
   useCallReadiness,
   type ReadinessItem,
   type ReadinessStatus,
@@ -43,8 +44,9 @@ export default function CallSettingsScreen() {
   const router = useRouter();
   const { items, refresh } = useCallReadiness();
 
-  const general = items.filter((i) => !XIAOMI_ITEMS.has(i.id));
+  const general = items.filter((i) => !XIAOMI_ITEMS.has(i.id) && !OPTIONAL_ITEMS.has(i.id));
   const xiaomi = items.filter((i) => XIAOMI_ITEMS.has(i.id));
+  const optional = items.filter((i) => OPTIONAL_ITEMS.has(i.id));
 
   const fix = (item: ReadinessItem) => () => {
     // A system dialog answered in place does not send the app to the background, so read again here too.
@@ -90,6 +92,20 @@ export default function CallSettingsScreen() {
             <Text style={styles.intro}>{strings.callSettings.xiaomiIntro}</Text>
             <View style={styles.list}>
               {xiaomi.map((item) => (
+                <Row key={item.id} item={item} onFix={fix(item)} />
+              ))}
+            </View>
+          </>
+        )}
+
+        {optional.length > 0 && (
+          <>
+            <Text style={styles.heading} accessibilityRole="header">
+              {strings.callSettings.optionalHeading}
+            </Text>
+            <Text style={styles.intro}>{strings.callSettings.optionalIntro}</Text>
+            <View style={styles.list}>
+              {optional.map((item) => (
                 <Row key={item.id} item={item} onFix={fix(item)} />
               ))}
             </View>

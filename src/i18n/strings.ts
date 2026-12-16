@@ -118,6 +118,8 @@ export const strings = {
     open: 'Call settings',
     openNeedsAction: 'Call settings. Some settings need your attention.',
     intro: 'So your phone rings for Sonjog calls, even when the app is closed or the screen is locked.',
+    optionalHeading: 'Optional',
+    optionalIntro: 'Calls work without these.',
     xiaomiHeading: 'Also on Xiaomi, Redmi and POCO phones',
     xiaomiIntro: "These phones can stop calls from ringing. We can't check these settings for you, so please check each one once.",
     turnOn: 'Turn on',
@@ -137,6 +139,10 @@ export const strings = {
       microphone: {
         title: 'Microphone',
         description: 'So the other person can hear you.',
+      },
+      bluetooth: {
+        title: 'Bluetooth headsets',
+        description: 'Lets you talk through earbuds or a Bluetooth headset. Android calls this "Nearby devices".',
       },
       xiaomiAutostart: {
         title: 'Autostart',
