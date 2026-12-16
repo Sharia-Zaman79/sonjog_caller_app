@@ -21,6 +21,7 @@ import type {
   RTCSession,
   RTCSessionEventMap,
 } from 'jssip/lib/RTCSession';
+import type { IncomingRequest } from 'jssip/lib/SIPMessage';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
 import { PermissionsAndroid, Platform } from 'react-native';
 import InCallManager from 'react-native-incall-manager';
@@ -93,6 +94,11 @@ export class SipCallService implements CallService {
    * REGISTER Contact URI, where the CloudPBX's Kamailio reads it to wake a closed app.
    */
   private pushToken: string | null = null;
+  /**
+   * A call the user already answered on the lock screen, waiting for its INVITE.
+   * Set by the system-call bridge; the matching INVITE is answered without ringing.
+   */
+  private systemAnswer: { serverCallId: string; callerId: string; expiresAt: number } | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
@@ -159,6 +165,57 @@ export class SipCallService implements CallService {
     this.stopUa();
     this.startUa();
   };
+
+  /**
+   * The user answered a pushed call in the system UI. Registers if needed, so the PBX
+   * releases the held INVITE, and answers that INVITE as soon as it arrives.
+   * Not part of CallService: only the system-call bridge calls it, never a screen.
+   */
+  expectSystemAnswer = (serverCallId: string, callerId: string, waitMs: number): void => {
+    this.systemAnswer = { serverCallId, callerId, expiresAt: Date.now() + waitMs };
+    log.debug('answered in system UI; waiting for the INVITE', { serverCallId, callerId });
+    const state = this.snapshot.registrationState;
+    if (state === 'unregistered' || state === 'failed') {
+      if (state === 'failed') this.stopUa();
+      this.setRegistration('registering');
+      this.startUa();
+    }
+  };
+
+  /** Forgets a system answer whose INVITE never came, or whose call ended in the system UI. */
+  cancelSystemAnswer = (): void => {
+    if (this.systemAnswer === null) return;
+    log.debug('system answer cancelled', { serverCallId: this.systemAnswer.serverCallId });
+    this.systemAnswer = null;
+  };
+
+  /**
+   * Returns true, and forgets the pending answer, when this INVITE is the call the user
+   * answered in the system UI. Matches on Call-ID; the caller's number is the fallback,
+   * logged, in case the PBX changes the Call-ID between the push and the INVITE.
+   */
+  private takeSystemAnswer(inviteCallId: string | undefined, number: string): boolean {
+    const pending = this.systemAnswer;
+    if (pending === null) return false;
+    if (Date.now() > pending.expiresAt) {
+      log.debug('system answer expired before the INVITE arrived');
+      this.systemAnswer = null;
+      return false;
+    }
+    const sameCallId = inviteCallId === pending.serverCallId;
+    const sameCaller = number === pending.callerId;
+    log.debug('INVITE vs answered push', {
+      inviteCallId,
+      pushCallId: pending.serverCallId,
+      sameCallId,
+      inviteFrom: number,
+      pushCaller: pending.callerId,
+    });
+    if (!sameCallId && !sameCaller) return false;
+    if (!sameCallId) log.debug('matched by caller number, not Call-ID');
+    this.systemAnswer = null;
+    return true;
+  }
 
   /** Creates and starts a user agent for the current state. Fails into `failed`. */
   private startUa(): void {
@@ -312,7 +369,7 @@ export class SipCallService implements CallService {
 
   // ── Incoming call ─────────────────────────────────────────────────────────
 
-  private onIncomingSession(session: RTCSession): void {
+  private onIncomingSession(session: RTCSession, request: IncomingRequest): void {
     const number = session.remote_identity.uri.user ?? '';
     // No call waiting in the first release (CLAUDE.md): a second call gets "busy".
     if (!canReceiveIncoming(this.snapshot)) {
@@ -321,14 +378,20 @@ export class SipCallService implements CallService {
       return;
     }
     this.clearEndedIfPresent();
-    const call = this.newCall(number, 'incoming');
+    const inviteCallId = request.call_id;
+    const answered = this.takeSystemAnswer(inviteCallId, number);
+    const call: ActiveCall = answered
+      ? { ...this.newCall(number, 'incoming'), answeredInSystemUi: true }
+      : this.newCall(number, 'incoming');
     this.session = session;
     const handlers = this.sessionHandlers(call.id);
     for (const [event, handler] of Object.entries(handlers)) {
       session.on(event as keyof RTCSessionEventMap, handler as never);
     }
-    // The dial pad sees this and opens the incoming-call screen, which rings.
-    this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming' });
+    // Normally the dial pad sees this and opens the incoming-call screen, which rings.
+    // Already answered on the lock screen: no ringing, answer at once.
+    this.commit({ ...this.flags(), callState: 'ringing', call }, { number, direction: 'incoming', answered });
+    if (answered) void this.answerCall(session, call.id);
   }
 
   private async answerCall(session: RTCSession, callId: string): Promise<void> {
@@ -504,7 +567,7 @@ export class SipCallService implements CallService {
     ua.on('newRTCSession', (e: RTCSessionEvent) => {
       if (!current()) return;
       // `originator` is a declared enum with no runtime value, so compare its string.
-      if (String(e.originator) === 'remote') this.onIncomingSession(e.session);
+      if (String(e.originator) === 'remote') this.onIncomingSession(e.session, e.request as IncomingRequest);
     });
   }
 

@@ -15,12 +15,15 @@ import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
 import { watchPushToken } from './pushToken';
 import { readCallServiceMode, readLocalSipConfig } from './sipConfig';
+import { startSystemCallBridge } from './systemCallBridge';
 
 function createCallLayer(): { service: CallService; simulator: CallSimulator | null } {
   if (readCallServiceMode() === 'sip') {
     const sip = new SipCallService(readLocalSipConfig());
     // The push token travels in REGISTER, so the PBX can wake this phone (step 5).
     watchPushToken(sip.setPushToken);
+    // Lock-screen answer (after a push) → SIP. Module level, so it works on a cold start.
+    startSystemCallBridge(sip);
     // Simulator is null with the real service (CLAUDE.md hard rule 13).
     return { service: sip, simulator: null };
   }

@@ -56,6 +56,12 @@ interface CallBase {
   readonly createdAt: number;
   /** Epoch ms when audio connected. `null` until then. Call duration counts from here only. */
   readonly connectedAt: number | null;
+  /**
+   * True when the user already answered in the system's incoming-call UI (the lock
+   * screen, after a push). The app then skips its own incoming screen and its ringer
+   * and goes straight to the call screen.
+   */
+  readonly answeredInSystemUi?: boolean;
 }
 
 /** A call that has not ended. It has no end reason. */

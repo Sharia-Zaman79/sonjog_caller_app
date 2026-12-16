@@ -51,9 +51,12 @@ export default function DialPadScreen() {
 
   // Open the call screen when the service reports a new outgoing call, not when the
   // button is pressed: a dial the service refuses must not open an empty call screen.
+  // Also for an incoming call already answered on the lock screen: it skips the
+  // incoming screen and its ringer.
   const openedCallId = useRef<string | null>(null);
   useEffect(() => {
-    if (call === null || call.direction !== 'outgoing' || callState === 'ended') return;
+    if (call === null || callState === 'ended') return;
+    if (call.direction !== 'outgoing' && call.answeredInSystemUi !== true) return;
     if (openedCallId.current === call.id) return;
     openedCallId.current = call.id;
     router.push('/call');
@@ -66,6 +69,7 @@ export default function DialPadScreen() {
   const openedIncomingId = useRef<string | null>(null);
   useEffect(() => {
     if (!isFocused || call === null || call.direction !== 'incoming' || callState !== 'ringing') return;
+    if (call.answeredInSystemUi === true) return; // Already answered; the effect above opens the call.
     if (openedIncomingId.current === call.id) return;
     openedIncomingId.current = call.id;
     router.push({ pathname: '/incoming', params: { number: call.number } });
