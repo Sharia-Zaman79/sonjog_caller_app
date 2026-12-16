@@ -17,6 +17,7 @@ import { filterDialInput } from '../src/lib/dialInput';
 import { ensureCallPermissions } from '../src/lib/permissions';
 import { colors, sizes, spacing, typography } from '../src/theme/theme';
 import { DemoPanel } from '../src/ui/DemoPanel';
+import { DeviceSettingsTestPanel } from '../src/ui/DeviceSettingsTestPanel';
 import { DialKey } from '../src/ui/DialKey';
 import { RegistrationIndicator } from '../src/ui/RegistrationIndicator';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
@@ -164,6 +165,7 @@ export default function DialPadScreen() {
         </View>
 
         <DemoPanel />
+        <DeviceSettingsTestPanel />
       </ScrollView>
     </SafeAreaView>
   );
