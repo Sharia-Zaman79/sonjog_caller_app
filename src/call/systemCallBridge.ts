@@ -7,9 +7,11 @@
  *   Answer tapped  → register, wait for the INVITE the PBX is holding, answer it,
  *                    and tell the system once audio is up.
  *   Call ends      → in either place, end it in the other too.
- *   App opened while the push still rings → the INVITE arrives in the app, but the
- *                    system UI stays the only ringing screen. Answer or Decline there
- *                    acts on that INVITE (Decline sends 603).
+ *   INVITE in the app while the push rings → one ringing screen only: the app's own
+ *                    if the app is on screen (the system UI is dismissed), otherwise
+ *                    the system UI, whose Answer or Decline acts on that INVITE
+ *                    (Decline sends 603). Either may arrive first: the CloudPBX also
+ *                    pushes when the app is registered.
  *
  * Started once from src/call/index.ts, outside React, because the answer event can
  * arrive on a cold start with no screen mounted (CLAUDE.md hard rule 8). The library
@@ -29,6 +31,7 @@ import {
   getActiveCallSession,
   reportCallEnded,
 } from 'expo-callkit-telecom';
+import { AppState } from 'react-native';
 
 import { createLogger } from '../lib/logger';
 import type { SipCallService } from './SipCallService';
@@ -58,10 +61,34 @@ export function startSystemCallBridge(sip: SipCallService): void {
   let link: Link | null = null;
   /** The pushed call ringing in the system UI, not answered yet. */
   let ringingSystemId: string | null = null;
+  let ringingInfo: { serverCallId: string; callerId: string } | null = null;
 
   const setRinging = (systemId: string | null, info: { serverCallId: string; callerId: string } | null): void => {
     ringingSystemId = systemId;
+    ringingInfo = info;
     sip.setSystemRinging(info);
+  };
+
+  /**
+   * One ringing screen per call. When the system UI rings for a call that is also
+   * ringing in the app (its INVITE came first, or the app is on screen), keep the app's
+   * own screen if the app is on screen, otherwise hand the call to the system UI.
+   */
+  const keepOneRingingScreen = (): void => {
+    const id = ringingSystemId;
+    const info = ringingInfo;
+    if (id === null || info === null || !sip.isRingingInApp(info.serverCallId, info.callerId)) return;
+    if (AppState.currentState === 'active') {
+      log.debug('app on screen; dismissing the system UI for this call', { id });
+      setRinging(null, null);
+      // A reported end does not fire the ended listener below, so no 603 is sent.
+      reportCallEnded(id, 'answeredElsewhere').catch((error: unknown) =>
+        log.debug('could not dismiss system call', { error: String(error) }),
+      );
+    } else {
+      log.debug('app off screen; the system UI rings this call', { id });
+      sip.moveRingingToSystemUi();
+    }
   };
 
   /** Reads the system's current call, so a call that rang before JS started is known too. */
@@ -73,6 +100,7 @@ export function startSystemCallBridge(sip: SipCallService): void {
         log.debug('call ringing in system UI', { id: session.id, serverCallId: event.serverCallId });
       }
       setRinging(session.id, { serverCallId: event.serverCallId, callerId: event.caller.id });
+      keepOneRingingScreen();
     } else if (ringingSystemId !== null) {
       setRinging(null, null);
     }
@@ -146,6 +174,7 @@ export function startSystemCallBridge(sip: SipCallService): void {
   });
 
   sip.subscribe(() => {
+    keepOneRingingScreen();
     const s = sip.getSnapshot();
     // The caller gave up while the system UI was ringing for an INVITE in the app.
     if (ringingSystemId !== null && s.callState === 'ended' && s.call.ringsInSystemUi === true) {

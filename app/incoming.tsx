@@ -135,6 +135,15 @@ export default function IncomingScreen() {
     if (registrationState === 'unregistered') actions.register();
   }, []); // Mount only, on purpose.
 
+  // The app went off screen and the system's call UI took over the ringing: close, so
+  // only one screen rings. Answer or Decline in the system UI handle the call.
+  const movedToSystemUi = ours?.ringsInSystemUi === true;
+  useEffect(() => {
+    if (!movedToSystemUi || phase.kind !== 'ringing') return;
+    log.debug('call moved to the system UI; closing');
+    leave();
+  }, [movedToSystemUi, phase.kind, leave]);
+
   // Ringing, no call yet: give up after ARRIVAL_TIMEOUT_MS.
   useEffect(() => {
     if (phase.kind !== 'ringing' || arrived.current) return;

@@ -23,6 +23,7 @@ import type {
 } from 'jssip/lib/RTCSession';
 import type { IncomingRequest } from 'jssip/lib/SIPMessage';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
+import { AppState } from 'react-native';
 import InCallManager from 'react-native-incall-manager';
 import { registerGlobals } from 'react-native-webrtc';
 
@@ -101,6 +102,8 @@ export class SipCallService implements CallService {
   private systemAnswer: { serverCallId: string; callerId: string; expiresAt: number } | null = null;
   /** A pushed call ringing in the system UI right now, not yet answered. Set by the bridge. */
   private systemRinging: { serverCallId: string; callerId: string } | null = null;
+  /** SIP Call-ID of the INVITE for the current incoming call, to match it with its push. */
+  private incomingCallId: string | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
@@ -200,6 +203,31 @@ export class SipCallService implements CallService {
    */
   setSystemRinging = (info: { serverCallId: string; callerId: string } | null): void => {
     this.systemRinging = info;
+  };
+
+  /**
+   * True when a push is for the incoming call already ringing in the app's own screen.
+   * The CloudPBX pushes even when the app is registered, so with the app running the
+   * INVITE often arrives first and its push a moment later.
+   * Not part of CallService: only the system-call bridge calls it.
+   */
+  isRingingInApp = (serverCallId: string, callerId: string): boolean => {
+    const s = this.snapshot;
+    if (s.callState !== 'ringing' || s.call.direction !== 'incoming') return false;
+    if (s.call.ringsInSystemUi === true || s.call.answeredInSystemUi === true) return false;
+    return this.incomingCallId === serverCallId || s.call.number === callerId;
+  };
+
+  /**
+   * Hands the ringing incoming call to the system UI, which rings it from then on: the
+   * app's incoming-call screen closes, and Answer or Decline in the system UI act on it.
+   * Used when the app is off screen. Not part of CallService: only the bridge calls it.
+   */
+  moveRingingToSystemUi = (): void => {
+    const s = this.snapshot;
+    if (s.callState !== 'ringing' || s.call.ringsInSystemUi === true) return;
+    const call: ActiveCall = { ...s.call, ringsInSystemUi: true };
+    this.commit({ ...this.flags(), callState: 'ringing', call }, { movedToSystemUi: true });
   };
 
   /** Forgets a system answer whose INVITE never came, or whose call ended in the system UI. */
@@ -399,15 +427,21 @@ export class SipCallService implements CallService {
     }
     this.clearEndedIfPresent();
     const inviteCallId = request.call_id;
+    this.incomingCallId = inviteCallId ?? null;
     const answered = this.takeSystemAnswer(inviteCallId, number);
     const ringing = this.systemRinging;
-    const ringsInSystemUi =
+    const pushed =
       !answered && ringing !== null && (inviteCallId === ringing.serverCallId || number === ringing.callerId);
-    if (ringsInSystemUi) {
+    // One ringing screen per call: the app's own when the app is on screen, otherwise
+    // the system UI. With the app on screen, the bridge dismisses the system UI.
+    const appOnScreen = AppState.currentState === 'active';
+    const ringsInSystemUi = pushed && !appOnScreen;
+    if (pushed) {
       log.debug('INVITE for a call ringing in the system UI', {
         inviteCallId,
         pushCallId: ringing?.serverCallId,
         sameCallId: inviteCallId === ringing?.serverCallId,
+        appOnScreen,
       });
     }
     const base = this.newCall(number, 'incoming');
