@@ -7,13 +7,37 @@
  * Each request is shared while it is open, so two callers (the dial pad and the call
  * layer answering a call) never show two dialogs at once.
  */
-import { PermissionsAndroid, Platform } from 'react-native';
+import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 
 import { createLogger } from './logger';
 
 const log = createLogger('Permissions');
 
-let microphoneRequest: Promise<boolean> | null = null;
+/** Android 13 (API 33): the first version where notifications need a runtime permission. */
+const NOTIFICATION_PERMISSION_SINCE_API = 33;
+
+const openRequests = new Map<Permission, Promise<boolean>>();
+
+/** Checks an Android runtime permission and asks for it if needed, sharing an open request. */
+function ensureAndroidPermission(permission: Permission, name: string): Promise<boolean> {
+  const open = openRequests.get(permission);
+  if (open !== undefined) return open;
+  const request = (async () => {
+    try {
+      if (await PermissionsAndroid.check(permission)) return true;
+      const result = await PermissionsAndroid.request(permission);
+      log.debug(name, { result });
+      return result === PermissionsAndroid.RESULTS.GRANTED;
+    } catch (error) {
+      log.debug(`${name} request failed`, { error: String(error) });
+      return false;
+    } finally {
+      openRequests.delete(permission);
+    }
+  })();
+  openRequests.set(permission, request);
+  return request;
+}
 
 /**
  * True when the app may use the microphone, asking the user if it has not decided yet.
@@ -21,20 +45,28 @@ let microphoneRequest: Promise<boolean> | null = null;
  */
 export function ensureMicrophonePermission(): Promise<boolean> {
   if (Platform.OS !== 'android') return Promise.resolve(true);
-  if (microphoneRequest !== null) return microphoneRequest;
-  microphoneRequest = (async () => {
-    const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
-    try {
-      if (await PermissionsAndroid.check(permission)) return true;
-      const result = await PermissionsAndroid.request(permission);
-      log.debug('microphone', { result });
-      return result === PermissionsAndroid.RESULTS.GRANTED;
-    } catch (error) {
-      log.debug('microphone request failed', { error: String(error) });
-      return false;
-    } finally {
-      microphoneRequest = null;
-    }
-  })();
-  return microphoneRequest;
+  return ensureAndroidPermission(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, 'microphone');
+}
+
+/**
+ * True when the app may show notifications, asking the user if it has not decided yet.
+ *
+ * On Android 13+ the incoming-call notification, and with it the call over the lock
+ * screen, is not shown at all without this permission, and nothing reports an error.
+ * Older Android versions grant it at install. iOS is handled with VoIP push later.
+ */
+export function ensureNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Platform.Version < NOTIFICATION_PERMISSION_SINCE_API) {
+    return Promise.resolve(true);
+  }
+  return ensureAndroidPermission(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS, 'notifications');
+}
+
+/**
+ * Asks, one dialog after another, for every permission calling needs. Called when the
+ * dial pad opens. Returns nothing: a refusal is handled where the permission is used.
+ */
+export async function ensureCallPermissions(): Promise<void> {
+  await ensureMicrophonePermission();
+  await ensureNotificationPermission();
 }

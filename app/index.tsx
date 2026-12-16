@@ -14,7 +14,7 @@ import { useCallService } from '../src/call/CallServiceProvider';
 import { canDial } from '../src/call/transitions';
 import { strings } from '../src/i18n/strings';
 import { filterDialInput } from '../src/lib/dialInput';
-import { ensureMicrophonePermission } from '../src/lib/permissions';
+import { ensureCallPermissions } from '../src/lib/permissions';
 import { colors, sizes, spacing, typography } from '../src/theme/theme';
 import { DemoPanel } from '../src/ui/DemoPanel';
 import { DialKey } from '../src/ui/DialKey';
@@ -48,8 +48,8 @@ export default function DialPadScreen() {
   // At step 7 this moves to "after sign-in"; at step 5 a push will also trigger it.
   useEffect(() => {
     if (callService.registrationState === 'unregistered') actions.register();
-    // Ask for the microphone now, not when a call is answered (src/lib/permissions.ts).
-    void ensureMicrophonePermission();
+    // Ask for the microphone and notifications now, not when a call arrives (src/lib/permissions.ts).
+    void ensureCallPermissions();
   }, []); // Mount only, on purpose. See above.
 
   // Open the call screen when the service reports a new outgoing call, not when the
