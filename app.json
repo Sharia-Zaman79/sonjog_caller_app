@@ -26,13 +26,18 @@
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
-      "expo-dev-client",
+      [
+        "expo-dev-client",
+        {
+          "defaultLaunchURL": "http://localhost:8081"
+        }
+      ],
       "@config-plugins/react-native-webrtc",
       "expo-router",
       [
         "expo-callkit-telecom",
         {
-          "incomingCallTimeout": 30
+          "incomingCallTimeout": 25
         }
       ]
     ]
