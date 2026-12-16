@@ -23,11 +23,11 @@ import type {
 } from 'jssip/lib/RTCSession';
 import type { IncomingRequest } from 'jssip/lib/SIPMessage';
 import type { RTCSessionEvent } from 'jssip/lib/UA';
-import { PermissionsAndroid, Platform } from 'react-native';
 import InCallManager from 'react-native-incall-manager';
 import { registerGlobals } from 'react-native-webrtc';
 
 import { createLogger } from '../lib/logger';
+import { ensureMicrophonePermission } from '../lib/permissions';
 import type { CallService, SnapshotListener } from './CallService';
 import type { SipConfig } from './sipConfig';
 import {
@@ -523,13 +523,9 @@ export class SipCallService implements CallService {
     if (session !== null && !session.isEnded()) session.terminate();
   }
 
-  private async ensureMicrophone(): Promise<boolean> {
-    if (Platform.OS !== 'android') return true; // iOS asks when the microphone is first opened.
-    const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
-    if (await PermissionsAndroid.check(permission)) return true;
-    const result = await PermissionsAndroid.request(permission);
-    log.debug('microphone permission', { result });
-    return result === PermissionsAndroid.RESULTS.GRANTED;
+  private ensureMicrophone(): Promise<boolean> {
+    // Normally already granted: the dial pad asks when it first opens.
+    return ensureMicrophonePermission();
   }
 
   // ── Call audio ────────────────────────────────────────────────────────────
