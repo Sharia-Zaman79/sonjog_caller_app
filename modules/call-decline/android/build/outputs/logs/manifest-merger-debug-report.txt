@@ -1,0 +1,16 @@
+-- Merging decision tree log ---
+manifest
+ADDED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml:2:13-83
+INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml:2:13-83
+	package
+		INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml
+	xmlns:android
+		ADDED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml:2:23-81
+uses-sdk
+INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml reason: use-sdk injection requested
+INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml
+INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml
+	android:targetSdkVersion
+		INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml
+	android:minSdkVersion
+		INJECTED from E:\sonjog\sonjog_caller_app\modules\call-decline\android\build\intermediates\tmp\ProcessLibraryManifest\debug\tempAndroidManifest6117093202543378901.xml

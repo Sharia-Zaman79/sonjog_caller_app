@@ -39,7 +39,8 @@
       [
         "expo-callkit-telecom",
         {
-          "incomingCallTimeout": 25
+          "incomingCallTimeout": 25,
+          "androidEventReceiver": "net.sonjog.calldecline.CallDeclineReceiver"
         }
       ]
     ]

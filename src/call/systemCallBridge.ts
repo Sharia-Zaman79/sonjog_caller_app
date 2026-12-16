@@ -17,8 +17,9 @@
  * arrive on a cold start with no screen mounted (CLAUDE.md hard rule 8). The library
  * queues that event until this listener exists.
  *
- * Decline on the lock screen with the app still closed does not reach the PBX yet:
- * that needs Sonjog's decline API (asked).
+ * Decline before the INVITE has reached the app goes to Sonjog's decline API instead
+ * (modules/call-decline). With the app not running at all, that module's broadcast
+ * receiver sends the same request natively.
  */
 import {
   addCallAnsweredListener,
@@ -33,6 +34,7 @@ import {
 } from 'expo-callkit-telecom';
 import { AppState } from 'react-native';
 
+import { declineCallViaBackend } from '../../modules/call-decline';
 import { createLogger } from '../lib/logger';
 import type { SipCallService } from './SipCallService';
 
@@ -155,11 +157,20 @@ export function startSystemCallBridge(sip: SipCallService): void {
   addCallEndedListener(({ id }) => {
     // Declined (or timed out) in the system UI while its INVITE is already in the app.
     if (id === ringingSystemId) {
+      const info = ringingInfo;
       setRinging(null, null);
       const s = sip.getSnapshot();
       if (s.callState === 'ringing' && s.call.ringsInSystemUi === true && s.call.answeredInSystemUi !== true) {
         log.debug('declined in system UI; sending 603', { id });
         sip.decline();
+      } else if (info !== null) {
+        // The PBX still holds the INVITE (the app was asleep): only the backend can reject it.
+        log.debug('declined in system UI before the INVITE arrived; asking the backend', {
+          serverCallId: info.serverCallId,
+        });
+        declineCallViaBackend(info.serverCallId)
+          .then((status) => log.debug('backend decline', { status }))
+          .catch((error: unknown) => log.debug('backend decline failed', { error: String(error) }));
       }
     }
     const l = link;

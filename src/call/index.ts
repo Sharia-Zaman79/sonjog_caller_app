@@ -10,6 +10,8 @@
  *
  * No screen changes either way. Screens only ever see the CallService interface.
  */
+import { setDeclineApiBaseUrl } from '../../modules/call-decline';
+import { readApiBaseUrl } from '../lib/backendConfig';
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
@@ -24,6 +26,9 @@ function createCallLayer(): { service: CallService; simulator: CallSimulator | n
     watchPushToken(sip.setPushToken);
     // Lock-screen answer (after a push) → SIP. Module level, so it works on a cold start.
     startSystemCallBridge(sip);
+    // Saved natively, so a lock-screen Decline can reach the backend with the app closed.
+    const apiBaseUrl = readApiBaseUrl();
+    if (apiBaseUrl !== null) setDeclineApiBaseUrl(apiBaseUrl);
     // Simulator is null with the real service (CLAUDE.md hard rule 13).
     return { service: sip, simulator: null };
   }

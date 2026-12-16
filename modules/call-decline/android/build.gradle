@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'net.sonjog.calldecline'
+version = '1.0.0'
+
+android {
+  namespace "net.sonjog.calldecline"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Only to read the FCM token. The app already ships Firebase Messaging through
+  // expo-callkit-telecom (same version), so it is compile-time only here: this module
+  // adds no second copy and no second FCM service.
+  compileOnly "com.google.firebase:firebase-messaging:24.1.0"
+}

@@ -1,0 +1,85 @@
+package net.sonjog.calldecline
+
+import android.content.Context
+import android.util.Log
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+
+/**
+ * Tells Sonjog's backend that the user declined a pushed call, so the caller stops
+ * ringing at once (SIP 603) instead of after the 25 s push timeout.
+ *
+ * `POST {apiBaseUrl}/portal/calls/decline` with `{call_id, push_token}`. Before sign-in
+ * exists, the backend authorises the request by checking that the FCM token belongs to
+ * the called account. Used by the app (through CallDeclineModule) and, when the app is
+ * not running, by CallDeclineReceiver.
+ *
+ * The API address is saved by the app at start-up (setApiBaseUrl), because a declined
+ * call can arrive while the app is not running and has no config of its own.
+ */
+object DeclineClient {
+  private const val TAG = "CallDecline"
+  private const val PREFS = "net.sonjog.calldecline"
+  private const val KEY_API_BASE_URL = "apiBaseUrl"
+  private const val TOKEN_TIMEOUT_S = 5L
+  private const val HTTP_TIMEOUT_MS = 5_000
+
+  fun setApiBaseUrl(context: Context, url: String) {
+    val clean = url.trim().trimEnd('/')
+    // The request carries the device's push token: never over plain HTTP.
+    if (!clean.startsWith("https://")) {
+      Log.w(TAG, "API address must use https; not saved")
+      return
+    }
+    prefs(context).edit().putString(KEY_API_BASE_URL, clean).apply()
+  }
+
+  /**
+   * Sends the decline. Blocks for up to about 15 s, so never call it on the main thread.
+   * Returns the backend's `status` ("declined_suspended", "declined_ringing", "not_found"),
+   * or null when the request could not be made or was refused.
+   */
+  fun decline(context: Context, callId: String): String? {
+    val base = prefs(context).getString(KEY_API_BASE_URL, null)
+    if (base == null) {
+      Log.w(TAG, "no API address saved (has the app been opened since install?)")
+      return null
+    }
+    val token =
+      try {
+        Tasks.await(FirebaseMessaging.getInstance().token, TOKEN_TIMEOUT_S, TimeUnit.SECONDS)
+      } catch (error: Exception) {
+        Log.w(TAG, "no push token: ${error.javaClass.simpleName}")
+        return null
+      }
+    val body = JSONObject().put("call_id", callId).put("push_token", token).toString()
+    val connection = URL("$base/portal/calls/decline").openConnection() as HttpURLConnection
+    return try {
+      connection.requestMethod = "POST"
+      connection.connectTimeout = HTTP_TIMEOUT_MS
+      connection.readTimeout = HTTP_TIMEOUT_MS
+      connection.doOutput = true
+      connection.setRequestProperty("Content-Type", "application/json")
+      connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+      val code = connection.responseCode
+      val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+      val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+      val status = runCatching { JSONObject(text).optString("status") }.getOrNull()
+      // The call id is not secret; the token is never logged.
+      Log.d(TAG, "decline call=$callId http=$code status=$status")
+      if (code in 200..299) status else null
+    } catch (error: Exception) {
+      Log.w(TAG, "decline request failed: ${error.javaClass.simpleName}")
+      null
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private fun prefs(context: Context) =
+    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
