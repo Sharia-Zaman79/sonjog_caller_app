@@ -184,6 +184,19 @@ export const strings = {
         description: 'Choose "No restrictions", so calls still ring on battery.',
       },
     } satisfies Record<ReadinessItemId, { title: string; description: string }>,
+    /** The signed-in account, and sign-out. */
+    account: {
+      heading: 'Account',
+      signedInAs: (number: string) => `Signed in as ${number}`,
+      signOut: 'Sign out',
+      signingOut: 'Signing out…',
+      confirmTitle: 'Sign out?',
+      confirmMessage: "This phone won't ring for your Sonjog calls until you sign in again.",
+      confirmCancel: 'Cancel',
+      confirmSignOut: 'Sign out',
+      /** Signing out needs the internet: otherwise this phone keeps ringing for the account. */
+      failed: "Couldn't sign out. Check your internet connection and try again.",
+    },
   },
 
   /** A call that connected and then ended normally also shows how long it lasted. */

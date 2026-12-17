@@ -19,6 +19,7 @@ import {
   type ReadinessStatus,
 } from '../src/lib/callReadiness';
 import { colors, radius, sizes, spacing, typography } from '../src/theme/theme';
+import { AccountSection } from '../src/ui/AccountSection';
 
 const STATUS_ICON: Record<ReadinessStatus, keyof typeof MaterialIcons.glyphMap> = {
   ok: 'check-circle',
@@ -111,6 +112,8 @@ export default function CallSettingsScreen() {
             </View>
           </>
         )}
+
+        <AccountSection />
       </ScrollView>
     </SafeAreaView>
   );

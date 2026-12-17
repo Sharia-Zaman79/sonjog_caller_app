@@ -158,6 +158,8 @@ export class SipCallService implements CallService {
    * refresh nearly expired TURN credentials first. Must not reject; should be quick.
    */
   private beforeCall: (() => Promise<void>) | null = null;
+  /** Told when the PBX rejects the SIP credentials, so the call layer can check for new ones. */
+  private onCredentialsRejected: (() => void) | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
@@ -278,6 +280,11 @@ export class SipCallService implements CallService {
   /** Sets the hook run before each call (see `beforeCall`). Only src/call/index.ts calls it. */
   setBeforeCall = (hook: (() => Promise<void>) | null): void => {
     this.beforeCall = hook;
+  };
+
+  /** Sets the listener for rejected credentials. Only src/call/index.ts calls it. */
+  setOnCredentialsRejected = (listener: (() => void) | null): void => {
+    this.onCredentialsRejected = listener;
   };
 
   /**
@@ -827,9 +834,13 @@ export class SipCallService implements CallService {
       this.setRegistration('failed', { cause, statusCode });
       // Retrying with a rejected password only fills the PBX log with failures.
       // Connection problems are left to JsSIP's own reconnect.
+      // JsSIP answers the first 401 challenge itself; AUTHENTICATION_ERROR means the
+      // answer was rejected too (the "second 401" in CLAUDE.md's CloudPBX rules).
       if (cause === JsSIP.C.causes.AUTHENTICATION_ERROR || cause === JsSIP.C.causes.REJECTED) {
         log.debug('stopping: the PBX rejected these credentials');
         this.stopUa();
+        // The call layer may fetch new credentials once; setConfig() then retries once.
+        this.onCredentialsRejected?.();
       }
     });
 

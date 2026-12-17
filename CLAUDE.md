@@ -41,7 +41,7 @@ rather than guessing.
 | # | Question | What it decides |
 |---|---|---|
 | Q1 | Is WebRTC enabled on Sonjog's PBX (WebSocket transport, DTLS cert)? | **Answered yes for the CloudPBX** (WSS on 443, tested 2026-12-14). Re-check on the dedicated server. |
-| Q2 | Does the backend return SIP credentials to the app at sign-in? | **Answered yes for the CloudPBX (2026-12-16):** login, then `GET /portal/device` (see "Current integration target"). Sign-up API still unknown. Until step 7, test credentials sit in `.env.local`. |
+| Q2 | Does the backend return SIP credentials to the app at sign-in? | **Answered yes for the CloudPBX (2026-12-16):** login, then `GET /portal/device` (see "Current integration target"). Sign-up API still unknown. Since 2026-12-17 the app has sign-in and takes SIP credentials only from the session; `.env.local` holds none. |
 | Q3 | How does the incoming-call push work, and in what payload shape? | **Answered for the CloudPBX (2026-12-16):** Kamailio itself sends the FCM push (tsilo + RFC 8599), not a separate backend. The payload now carries the `expo-callkit-telecom` fields; see "Current integration target". |
 | Q4 | Is there a TURN relay, or may we deploy one? | **Answered for the CloudPBX:** Coturn 4.6 runs there. Mobile-data audio is still untested. |
 | Q5 | Can the PBX wake a closed app? | **Answered for the CloudPBX:** Kamailio tsilo suspends the INVITE, pushes, and resumes when the app registers. No dialplan hook is needed there. |
