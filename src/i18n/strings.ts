@@ -9,6 +9,7 @@
  * registration state fails to compile until it has a message here. The user never
  * sees an enum name.
  */
+import type { ApiErrorKind } from '../api/ApiClient';
 import type { CallEndReason, RegistrationState, RemoteEndReason } from '../call/types';
 import type { ReadinessItemId } from '../lib/callReadiness';
 
@@ -39,6 +40,32 @@ export const strings = {
       '*': 'Star',
       '#': 'Hash',
     } as const,
+  },
+
+  /** Sign-in screen. The identifier is an email or the user's Sonjog number. */
+  signIn: {
+    title: 'Sign in',
+    intro: 'Use the email or Sonjog number and the password Sonjog gave you.',
+    identifierLabel: 'Email or Sonjog number',
+    passwordLabel: 'Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    submit: 'Sign in',
+    submitting: 'Signing in…',
+    /** Debug builds with the fake backend only: the sample account. */
+    demoHint: 'Demo: 09600000000 / demo1234',
+    /** Why sign-in failed. One plain sentence per reason; never a status code. */
+    errors: {
+      invalidCredentials: 'The email, number or password is wrong.',
+      accountDisabled: 'This account is turned off. Please contact Sonjog.',
+      notSubscriber: "This account can't use the app. Sign in with a customer account.",
+      sessionExpired: "Couldn't finish signing in. Please try again.",
+      badRequest: 'Something went wrong. Please try again.',
+      network: 'No internet connection. Check your connection and try again.',
+      timeout: "Sonjog didn't answer in time. Please try again.",
+      server: "Sonjog's server has a problem. Please try again in a few minutes.",
+      unexpected: 'Something went wrong. Please try again.',
+    } satisfies Record<ApiErrorKind, string>,
   },
 
   /** Registration indicator on the dial pad: answers "can people reach me right now". */

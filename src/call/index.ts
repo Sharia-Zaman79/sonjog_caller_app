@@ -17,7 +17,6 @@ import { setDeclineApiBaseUrl } from '../../modules/call-decline';
 import { readApiBaseUrl } from '../lib/backendConfig';
 import { createLogger } from '../lib/logger';
 import { sessionStore } from '../session';
-import { runSessionSelfCheck } from '../session/sessionSelfCheck';
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
@@ -73,9 +72,6 @@ function createCallLayer(): { service: CallService; simulator: CallSimulator | n
 }
 
 const layer = createCallLayer();
-
-// TEMPORARY (login step 3): remove with src/session/sessionSelfCheck.ts in step 4.
-if (__DEV__) void runSessionSelfCheck();
 
 export const callService: CallService = layer.service;
 

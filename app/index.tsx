@@ -5,7 +5,7 @@
  * is running. The registration indicator lives here and only here.
  */
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useIsFocused, useRouter } from 'expo-router';
+import { Redirect, useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { filterDialInput } from '../src/lib/dialInput';
 import { ensureCallPermissions } from '../src/lib/permissions';
 import { colors, sizes, spacing, typography } from '../src/theme/theme';
 import { useCallReadiness } from '../src/lib/callReadiness';
+import { useSession } from '../src/session/useSession';
 import { DemoPanel } from '../src/ui/DemoPanel';
 import { DialKey } from '../src/ui/DialKey';
 import { RegistrationIndicator } from '../src/ui/RegistrationIndicator';
@@ -37,7 +38,22 @@ function keySizeFor(screenWidth: number): number {
   return Math.max(sizes.dialKeyMin, Math.min(sizes.dialKey, Math.floor(available / 3)));
 }
 
-export default function DialPadScreen() {
+/**
+ * The root route: the dial pad when signed in, otherwise sign-in.
+ *
+ * The check lives here, not in _layout.tsx, so the cold-opened incoming-call route
+ * never waits for the session (CLAUDE.md, Navigation). The dial pad mounts only when
+ * signed in, so it registers with the PBX only then.
+ */
+export default function RootRoute() {
+  const session = useSession();
+  // Reading secure-store takes milliseconds; a blank screen avoids a sign-in flash.
+  if (session.status === 'loading') return <View style={styles.screen} />;
+  if (session.status === 'signedOut') return <Redirect href="/sign-in" />;
+  return <DialPadScreen />;
+}
+
+function DialPadScreen() {
   const router = useRouter();
   const callService = useCallService();
   const { registrationState, callState, call, actions } = callService;
@@ -48,7 +64,7 @@ export default function DialPadScreen() {
 
   // Connect to the PBX when the dial pad first appears. Mount only: if the demo tool
   // later takes the app offline, it stays offline until "Reconnect" is pressed.
-  // At step 7 this moves to "after sign-in"; at step 5 a push will also trigger it.
+  // The dial pad mounts only when signed in (RootRoute), so this runs after sign-in.
   useEffect(() => {
     if (callService.registrationState === 'unregistered') actions.register();
     // Ask for the microphone and notifications now, not when a call arrives (src/lib/permissions.ts).

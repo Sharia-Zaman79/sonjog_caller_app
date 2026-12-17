@@ -34,6 +34,8 @@ export const colors = {
   accent: '#475569',
   /** Tinted background behind accent content, e.g. the avatar circle. */
   accentSoft: '#E2E8F0',
+  /** Primary button (Sign in) while pressed. */
+  accentPressed: '#334155',
 
   /** Call button. White icon on it: 3.3:1 (icons need 3:1). */
   callGreen: '#16A34A',
@@ -118,6 +120,9 @@ export const sizes = {
   statusIcon: 24,
   /** Pill buttons such as "Turn on". */
   pillButtonHeight: 40,
+  /** Text fields and the full-width primary button (sign-in). */
+  inputHeight: 52,
+  primaryButtonHeight: 52,
 } as const;
 
 const tabular: TextStyle['fontVariant'] = ['tabular-nums'];

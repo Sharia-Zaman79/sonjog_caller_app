@@ -10,4 +10,8 @@ import { SessionStore } from './SessionStore';
 
 export const sessionStore = new SessionStore(apiClient, 'sonjog.session.v1');
 
+// Start reading the stored session at once, in every mode: the root route shows
+// nothing until it is known. Safe to call again; it reads only once.
+void sessionStore.load();
+
 export type { Session, SessionState } from './SessionStore';
