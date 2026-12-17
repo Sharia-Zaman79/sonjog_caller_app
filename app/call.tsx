@@ -25,7 +25,7 @@ import { colors, radius, sizes, spacing, typography } from '../src/theme/theme';
 import { CallToggle } from '../src/ui/CallToggle';
 import { KeepScreenOn } from '../src/ui/KeepScreenOn';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
-import { ENDED_DISPLAY_MS } from '../src/ui/timings';
+import { ENDED_DISPLAY_MS, HANG_UP_GUARD_MS } from '../src/ui/timings';
 
 
 export default function CallScreen() {
@@ -77,6 +77,13 @@ export default function CallScreen() {
     });
     return () => sub.remove();
   }, [callState, finish]);
+
+  // A stray tap just after the screen opens must not end the call: see HANG_UP_GUARD_MS.
+  const openedAt = useRef(Date.now());
+  const hangUp = useCallback(() => {
+    if (Date.now() - openedAt.current < HANG_UP_GUARD_MS) return;
+    actions.hangUp();
+  }, [actions]);
 
   const seconds = useCallDuration(
     shown?.connectedAt ?? null,
@@ -160,7 +167,7 @@ export default function CallScreen() {
           color={colors.hangUpRed}
           pressedColor={colors.hangUpRedPressed}
           accessibilityLabel={strings.call.hangUp}
-          onPress={actions.hangUp}
+          onPress={hangUp}
         />
         <Text style={styles.hangUpLabel}>{strings.call.hangUp}</Text>
       </View>
