@@ -53,7 +53,7 @@ rather than guessing.
 
 ## Current integration target (interim)
 
-**This section describes Sonjog's CloudPBX as of 2026-12-15. It will change when Sonjog
+**This section describes Sonjog's CloudPBX as of 2026-12-17. It will change when Sonjog
 moves to its dedicated server.** The CEO said the domain stays the same, so the app's
 address should not change. Re-check everything below on the new server before relying on
 it there.
@@ -64,11 +64,22 @@ it there.
 | SIP core | Kamailio 6.0: registrar, routing, auth, brute-force bans |
 | Media | RTPEngine 13.5 anchors the audio and handles DTLS-SRTP. Coturn 4.6 provides TURN. |
 | Asterisk 22 | Prompts (for example no balance) and voicemail only. Not the call router. |
-| Backend | FastAPI + MySQL + Redis, base `https://cloudpbx.sonjog.net/api/v1`. Login: `POST /auth/login` `{identifier: DID or email, password}` returns a 30-day JWT. `GET /portal/device` (Bearer JWT) returns `sip_username`, plain `sip_password`, `wss_url`, `ice_servers`, `virtual_number_id`, `ring_timeout_sec`. Sign-up API not yet seen. Used in step 7; store secrets in secure storage (ask before choosing the library). |
-| Accounts | Provisioned in the admin panel. The SIP username (`usr_xxxxxxxx`) differs from the number (DID). The app registers with the SIP username and dials the DID. |
-| Push | Kamailio tsilo + FCM HTTP v1, Firebase project `cloudpbx-voice-prod`. The app sends `pn-provider=fcm;pn-prid=<FCM token>` **inside the Contact URI** of REGISTER (`SipCallService.contactUri()`); this works over WSS (panel showed the token, 2026-12-15). Data-only, HIGH, ttl 25 s. `INCOMING_CALL` also carries `messageType: "incomingCall"` + `incomingCall` (JSON string: `eventId`, `serverCallId` = `call_id`, `caller.id`); `CALL_CANCEL` carries `messageType: "callEnded"` + `callEnded`. Old fields (`type`, `call_id`, `caller_did`…) stay for Sonjog's own dialer. Optional REST `POST /portal/push-tokens` not used. |
+| Backend | FastAPI + MySQL + Redis, base `https://cloudpbx.sonjog.net/api/v1`. Sign-up API not yet seen. Secrets go in `expo-secure-store` (approved 2026-12-17). Full answers from the developer: "Backend API (developer's answers, 2026-12-17)" below. |
+| Accounts | Provisioned in the admin panel. The SIP username (`usr_xxxxxxxx`) differs from the number (DID). The app registers with the SIP username and dials the DID. Real DIDs are IPTSP numbers, `096XXXXXXXX` (11 digits) or `+88096XXXXXXXX`, never a mobile number. Test accounts use short DIDs (10079, 20079). The portal login password is separate from the SIP password and set in the admin panel. |
+| Push | Kamailio tsilo + FCM HTTP v1, Firebase project `cloudpbx-voice-prod`. The app sends `pn-provider=fcm;pn-prid=<FCM token>` **inside the Contact URI** of REGISTER (`SipCallService.contactUri()`); this works over WSS (panel showed the token, 2026-12-15). Data-only, HIGH, ttl 25 s. `INCOMING_CALL` also carries `messageType: "incomingCall"` + `incomingCall` (JSON string: `eventId`, `serverCallId` = `call_id`, `caller.id`); `CALL_CANCEL` carries `messageType: "callEnded"` + `callEnded`. Old fields (`type`, `call_id`, `caller_did`…) stay for Sonjog's own dialer. The token sent in REGISTER is kept in `device_push_tokens` until the app unregisters it (see sign-out below). |
 | Ring timing | tsilo suspends the INVITE for `ring_timeout_sec` (25 s); after the app REGISTERs it rings for another 25 s. The app must register within 25 s of the push. Our `incomingCallTimeout` matches it at 25 (app.json). |
-| Billing | Prepaid. Calls are charged per minute, and CNXCC cuts a call when the balance runs out. The CEO wants app-to-app calls free, but the ONNET rate is not yet zero. |
+| Billing | Prepaid. Calls are charged per minute, and CNXCC cuts a call when the balance runs out. The CEO wants app-to-app calls free, but the ONNET rate is not yet zero. **Dialling a real mobile number goes out to the phone network and is charged** (developer, 2026-12-17); routing is by dialled prefix and package. Whether the app may dial such numbers is a CEO decision, still open. |
+
+**Backend API (developer's answers, 2026-12-17).** Paths are under the base URL.
+
+- `POST /auth/login` `{identifier, password}` → 200 `{access_token, token_type, user: {id, role, account_id, virtual_number_id, is_active, …}}`. Expiry only in the JWT's `exp`. Subscriber tokens last 30 days. Check `user.role === "SUBSCRIBER"`. 401 `Invalid credentials` (wrong password or unknown user), 403 `Portal account is disabled`, 422 bad body. No login rate limit on the server.
+- Identifier: an email, or the DID as stored, exact match, no country-code normalisation.
+- `POST /auth/refresh` (Bearer) → same shape as login, new 30-day token. Refresh when more than 6 h have passed since the last one. Changing the password does not revoke issued tokens.
+- `GET /portal/device` (Bearer) → `did_number`, `display_name`, `sip_username`, `sip_password`, `sip_domain`, `wss_url`, `ring_timeout_sec`, `account_status`, `effective_balance`, `ice_servers` (STUN + TURN). `sip_password` is fixed until an admin resets it. TURN credentials expire after 12 h; the expiry is the Unix time before `:` in the TURN username. The developer advises fetching this on every cold start, and before a call if TURN is older than 11 h.
+- Sign-out, in this order: `POST /portal/push-tokens/unregister` (Bearer, `{push_token}`); REGISTER with Expires 0; close the WebSocket; clear the stored session. Un-REGISTER alone does **not** stop pushes. There is no logout endpoint.
+- 401/403 from `/portal/*` or `/auth/refresh`: unregister SIP, clear the session, show sign-in.
+- `POST /portal/calls/decline`: after sign-in, send Bearer JWT **and** `push_token`. Without a JWT, `push_token` alone still works.
+- One account may be signed in on several phones; all ring; the one that answers gets no `CALL_CANCEL`.
 
 **Tested on 2026-12-14 and 2026-12-15:**
 
@@ -80,9 +91,9 @@ it there.
 
 **Still unknown:**
 
-- Whether the push `call_id` equals the INVITE's Call-ID (check in the first lock-screen test log).
 - The sign-up API.
-- TURN credentials for mobile data (probably `ice_servers` from `/portal/device`).
+- The exact format DIDs are stored in (`096XXXXXXXX` or `+88096XXXXXXXX`), which sign-in by number must match.
+- Whether the callee needs balance.
 - Whether the dedicated server keeps the same software, payload and Firebase project. Re-check everything in this section there.
 
 `google-services.json` for `net.sonjog` was received on 2026-12-15. It is gitignored and stays out of git.
@@ -91,7 +102,8 @@ it there.
 
 - It is a live system. Never use the admin panel for anything but reading, and creating test accounts the CEO allowed.
 - Never put admin credentials in the app, in git or in chat.
-- Kamailio bans an IP after 5 failed auths in 5 minutes. Stop after 2 failed registrations and check the credentials.
+- A wrong SIP password gets **401, not 403**. Per public IP, fail2ban bans after 8 failed auths in 10 minutes and Kamailio's ipban after 20 in 5 minutes, both for 1 hour, on UDP/TCP/TLS. WSS reaches Kamailio through Nginx on 127.0.0.1, which is whitelisted, so WSS clients are not banned. Behave as if they were: after a second 401 on an authenticated REGISTER, do not retry; fetch `/portal/device` once, retry once with a changed password (at most once a minute), otherwise stop.
+- Never press "Reset Portal Password" or any other reset in the admin panel without the CEO's or the developer's go-ahead.
 
 ---
 
@@ -140,14 +152,14 @@ portal and no admin console in this release. Both parties on a call need the app
 | End reasons | Nine: declined, busy, unreachable, noAnswer, notACustomer, networkLost, cancelled, hungUp, failed. `unreachable` (could not be woken) and `noAnswer` (rang, nobody picked up) stay separate: repeated `unreachable` means the push chain is broken. |
 | Call while on a call | Busy only. No call waiting in the first release. |
 | Registration lost during a call | The call continues. A SIP dialog survives loss of registration; ending calls on every network blip would make the app unusable. |
-| Sign-out during a call | Explicit sign-out ends the active call **first**, then unregisters. Unlike a network blip. Step 7. |
+| Sign-out during a call | Explicit sign-out ends the active call **first**, then follows the CloudPBX sign-out order (push-token unregister, un-REGISTER, close, clear). Unlike a network blip. Step 7. |
 | Showing registration state | **Dial pad only**, where it answers "can people reach me". Never on the outgoing, in-call or incoming screens: during a call it is irrelevant, and "retrying" would make a healthy call look like it is dropping. |
 | Hold | Later. |
 | DTMF / in-call keypad | Not now. App-to-app has no IVR. |
 | Call history | First release, stored on the phone only, no backend dependency. Not yet scheduled in the build order; ask before choosing a storage library. |
 | Bluetooth audio | Step 6, when real audio exists. Testing it against the fake proves nothing. |
-| Number format | **Open, asked Sonjog.** When built, normalisation lives in **one** clearly named function, used everywhere a number is dialled or compared, so their answer changes one place. |
-| One number on several phones | **Open, asked Sonjog.** A PBX setting (ring all contacts); the app does nothing different. Not a blocker. |
+| Number format | **Partly answered (2026-12-17):** DIDs are IPTSP numbers, `096XXXXXXXX` or `+88096XXXXXXXX`; the stored form is still open. Normalisation lives in **one** clearly named function, used everywhere a number is dialled or compared. Whether mobile numbers may be dialled (charged, to the phone network) is a CEO decision. |
+| One number on several phones | **Answered (2026-12-17):** allowed on the CloudPBX; all phones ring and the one that answers wins. The app does nothing different. |
 
 ---
 

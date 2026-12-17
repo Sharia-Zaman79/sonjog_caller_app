@@ -42,7 +42,8 @@
           "incomingCallTimeout": 25,
           "androidEventReceiver": "net.sonjog.calldecline.CallDeclineReceiver"
         }
-      ]
+      ],
+      "expo-secure-store"
     ]
   }
 }

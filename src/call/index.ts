@@ -12,6 +12,7 @@
  */
 import { setDeclineApiBaseUrl } from '../../modules/call-decline';
 import { readApiBaseUrl } from '../lib/backendConfig';
+import { runSecureStoreCheck } from '../lib/secureStoreCheck';
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
@@ -37,6 +38,9 @@ function createCallLayer(): { service: CallService; simulator: CallSimulator | n
 }
 
 const layer = createCallLayer();
+
+// TEMPORARY (login step 1): remove with src/lib/secureStoreCheck.ts in step 3.
+if (__DEV__) void runSecureStoreCheck();
 
 export const callService: CallService = layer.service;
 

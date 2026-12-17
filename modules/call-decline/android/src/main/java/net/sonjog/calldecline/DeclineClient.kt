@@ -68,9 +68,12 @@ object DeclineClient {
       val code = connection.responseCode
       val stream = if (code in 200..299) connection.inputStream else connection.errorStream
       val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-      val status = runCatching { JSONObject(text).optString("status") }.getOrNull()
+      val json = runCatching { JSONObject(text) }.getOrNull()
+      val status = json?.optString("status")
+      // On a refusal the backend explains itself in `detail` (FastAPI). Server text, no secrets.
+      val detail = if (code in 200..299) "" else " detail=${json?.opt("detail") ?: text.take(200)}"
       // The call id is not secret; the token is never logged.
-      Log.d(TAG, "decline call=$callId http=$code status=$status")
+      Log.d(TAG, "decline call=$callId http=$code status=$status$detail")
       if (code in 200..299) status else null
     } catch (error: Exception) {
       Log.w(TAG, "decline request failed: ${error.javaClass.simpleName}")
