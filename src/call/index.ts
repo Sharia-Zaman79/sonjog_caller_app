@@ -11,6 +11,7 @@
  * No screen changes either way. Screens only ever see the CallService interface.
  */
 import { setDeclineApiBaseUrl } from '../../modules/call-decline';
+import { runApiSelfCheck } from '../api/apiSelfCheck';
 import { readApiBaseUrl } from '../lib/backendConfig';
 import { runSecureStoreCheck } from '../lib/secureStoreCheck';
 import type { CallService, CallSimulator } from './CallService';
@@ -39,8 +40,9 @@ function createCallLayer(): { service: CallService; simulator: CallSimulator | n
 
 const layer = createCallLayer();
 
-// TEMPORARY (login step 1): remove with src/lib/secureStoreCheck.ts in step 3.
+// TEMPORARY (login steps 1–2): remove both checks and their files in step 3.
 if (__DEV__) void runSecureStoreCheck();
+if (__DEV__) void runApiSelfCheck();
 
 export const callService: CallService = layer.service;
 
