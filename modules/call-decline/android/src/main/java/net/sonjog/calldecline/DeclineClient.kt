@@ -1,6 +1,7 @@
 package net.sonjog.calldecline
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
@@ -50,6 +51,7 @@ object DeclineClient {
       Log.w(TAG, "no API address saved (has the app been opened since install?)")
       return null
     }
+    val tokenStart = SystemClock.elapsedRealtime()
     val pushToken =
       try {
         Tasks.await(FirebaseMessaging.getInstance().token, TOKEN_TIMEOUT_S, TimeUnit.SECONDS)
@@ -57,6 +59,8 @@ object DeclineClient {
         Log.w(TAG, "no push token: ${error.javaClass.simpleName}")
         return null
       }
+    // Timings: a decline only helps while the caller is still ringing.
+    Log.d(TAG, "push token ready in ${SystemClock.elapsedRealtime() - tokenStart} ms")
     val url = "$base/portal/calls/decline"
     val body = JSONObject().put("call_id", callId).put("push_token", pushToken).toString()
     val bearer = AuthTokenStore.read(context)
@@ -75,6 +79,7 @@ object DeclineClient {
 
   /** One POST. Returns null when no response arrived. Logs the outcome, never a token. */
   private fun post(url: String, body: String, bearer: String?, callId: String): Result? {
+    val start = SystemClock.elapsedRealtime()
     val connection = URL(url).openConnection() as HttpURLConnection
     return try {
       connection.requestMethod = "POST"
@@ -92,7 +97,8 @@ object DeclineClient {
       // On a refusal the backend explains itself in `detail` (FastAPI). Server text, no secrets.
       val detail = if (code in 200..299) "" else " detail=${json?.opt("detail") ?: text.take(200)}"
       // The call id is not secret; the tokens are never logged, only whether a JWT was sent.
-      Log.d(TAG, "decline call=$callId auth=${bearer != null} http=$code status=$status$detail")
+      val ms = SystemClock.elapsedRealtime() - start
+      Log.d(TAG, "decline call=$callId auth=${bearer != null} http=$code status=$status ms=$ms$detail")
       Result(code, status)
     } catch (error: Exception) {
       Log.w(TAG, "decline request failed: ${error.javaClass.simpleName}")

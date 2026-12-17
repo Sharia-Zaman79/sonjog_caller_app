@@ -1,0 +1,15 @@
+diff --git a/node_modules/expo-callkit-telecom/android/src/main/java/expo/modules/callkittelecom/events/CallEventEmitter.kt b/node_modules/expo-callkit-telecom/android/src/main/java/expo/modules/callkittelecom/events/CallEventEmitter.kt
+index 04f7f32..280001e 100644
+--- a/node_modules/expo-callkit-telecom/android/src/main/java/expo/modules/callkittelecom/events/CallEventEmitter.kt
++++ b/node_modules/expo-callkit-telecom/android/src/main/java/expo/modules/callkittelecom/events/CallEventEmitter.kt
+@@ -122,6 +122,10 @@ object CallEventEmitter {
+             val intent =
+                 Intent(ACTION_CALL_EVENT)
+                     .setPackage(context.packageName)
++                    // Foreground queue: a killed-app decline must reach the backend while
++                    // the caller is still ringing, not seconds later behind other apps'
++                    // PHONE_STATE broadcasts (measured 4-6 s on a Redmi, 2026-12-17).
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                     .putExtra("eventName", eventName)
+                     .putExtra("payload", JSONObject(body).toString())
+             context.sendBroadcast(intent)
