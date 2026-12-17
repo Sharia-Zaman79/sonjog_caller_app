@@ -5,6 +5,9 @@ node_modules/
 /android
 /ios
 
+# Gradle output of the local native modules (regenerated on every build)
+modules/*/android/build/
+
 # Expo
 .expo/
 dist/
