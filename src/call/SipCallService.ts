@@ -106,6 +106,11 @@ function routeCallAudio(speaker: boolean): void {
   InCallManager.setForceSpeakerphoneOn(speaker ? true : automatic);
 }
 
+/** Same SIP account on the same server: only STUN/TURN may differ, which needs no re-REGISTER. */
+function sameAccount(a: SipConfig, b: SipConfig): boolean {
+  return a.server === b.server && a.domain === b.domain && a.extension === b.extension && a.password === b.password;
+}
+
 export class SipCallService implements CallService {
   private snapshot: CallSnapshot = INITIAL_SNAPSHOT;
   private readonly listeners = new Set<SnapshotListener>();
@@ -138,18 +143,29 @@ export class SipCallService implements CallService {
   } | null = null;
   /** SIP Call-ID of the INVITE for the current incoming call, to match it with its push. */
   private incomingCallId: string | null = null;
+  /** The SIP account and servers, or `null` until the session (or `.env.local` in debug) provides them. */
+  private config: SipConfig | null;
+  /**
+   * Registration was asked for (by a screen, or by a lock-screen answer). Kept while
+   * there are no credentials, so registering starts the moment they arrive: on a
+   * push-woken cold start the stored session may still be loading when Answer is tapped.
+   */
+  private wantRegistered = false;
+  /** New credentials arrived during a call; the user agent is replaced once it ends. */
+  private restartAfterCall = false;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
 
-  constructor(private readonly config: SipConfig) {
+  constructor(config: SipConfig | null = null) {
+    this.config = config;
     installWebrtcGlobals();
     // CLAUDE.md hard rule 10: the SIP trace is the only evidence when a call fails.
     if (__DEV__) JsSIP.debug.enable('JsSIP:*');
     else JsSIP.debug.disable();
     log.debug('created', {
-      server: config.server,
-      uri: this.uri(),
+      server: config?.server ?? null,
+      uri: config !== null ? this.uri(config) : null,
       userAgent: USER_AGENT,
       // Never log the password.
     });
@@ -172,6 +188,11 @@ export class SipCallService implements CallService {
     const from = this.snapshot.registrationState;
     if (from === 'registered' || from === 'registering' || from === 'retrying') {
       this.ignored('register', `already ${from}`);
+      return;
+    }
+    this.wantRegistered = true;
+    if (this.config === null) {
+      log.debug('register: waiting for SIP credentials');
       return;
     }
     // A fresh user agent for every attempt, so nothing from a failed one carries over.
@@ -206,6 +227,50 @@ export class SipCallService implements CallService {
   };
 
   /**
+   * Sets the SIP account and servers: from the signed-in session, or from `.env.local` in
+   * a debug build. `null` means signed out. Not part of CallService: only the call
+   * layer's wiring (src/call/index.ts) calls it, never a screen.
+   *
+   * - Same account, new STUN/TURN: kept for the next call; no re-REGISTER needed.
+   * - First credentials: registers if registration was already asked for.
+   * - Another account: re-registers now, or after the current call ends.
+   * - `null`: ends any call and unregisters (sign-out ends the call first, CLAUDE.md).
+   */
+  setConfig = (config: SipConfig | null): void => {
+    const previous = this.config;
+    if (config === null) {
+      if (previous === null) return;
+      log.debug('SIP credentials removed');
+      this.config = null;
+      this.restartAfterCall = false;
+      // Signing in again should register again without a screen having to ask.
+      const wanted = this.wantRegistered;
+      if (this.snapshot.registrationState !== 'unregistered') this.unregister();
+      else this.stopUa();
+      this.wantRegistered = wanted;
+      return;
+    }
+
+    this.config = config;
+    if (previous !== null && sameAccount(previous, config)) {
+      log.debug('SIP settings updated, same account', { iceServers: config.iceServers.length });
+      return;
+    }
+    log.debug('SIP credentials set', { server: config.server, uri: this.uri(config) });
+    if (this.snapshot.registrationState === 'unregistered') {
+      if (this.wantRegistered) this.register();
+      return;
+    }
+    if (hangUpReason(this.snapshot) !== null) {
+      // Replacing the user agent now would end the call.
+      log.debug('new credentials during a call; re-registering after it ends');
+      this.restartAfterCall = true;
+      return;
+    }
+    this.restartUa();
+  };
+
+  /**
    * The user answered a pushed call in the system UI. Registers if needed, so the PBX
    * releases the held INVITE, and answers that INVITE as soon as it arrives.
    * Not part of CallService: only the system-call bridge calls it, never a screen.
@@ -224,6 +289,11 @@ export class SipCallService implements CallService {
     log.debug('answered in system UI; waiting for the INVITE', { serverCallId, callerId });
     const state = this.snapshot.registrationState;
     if (state === 'unregistered' || state === 'failed') {
+      this.wantRegistered = true;
+      if (this.config === null) {
+        log.debug('waiting for SIP credentials before registering');
+        return;
+      }
       if (state === 'failed') this.stopUa();
       this.setRegistration('registering');
       this.startUa();
@@ -301,14 +371,20 @@ export class SipCallService implements CallService {
 
   /** Creates and starts a user agent for the current state. Fails into `failed`. */
   private startUa(): void {
+    const config = this.config;
+    if (config === null) {
+      // Callers check first; reaching this is a bug, so say so instead of failing silently.
+      log.debug('startUa without SIP credentials; not starting');
+      return;
+    }
     let ua: JsSIP.UA;
     try {
       ua = new JsSIP.UA({
-        sockets: [new JsSIP.WebSocketInterface(this.config.server)],
-        uri: this.uri(),
+        sockets: [new JsSIP.WebSocketInterface(config.server)],
+        uri: this.uri(config),
         contact_uri: this.contactUri(),
-        authorization_user: this.config.extension,
-        password: this.config.password,
+        authorization_user: config.extension,
+        password: config.password,
         register: true,
         // Asterisk's test endpoints do not use session timers; the browser test ran without them.
         session_timers: false,
@@ -325,6 +401,7 @@ export class SipCallService implements CallService {
   }
 
   unregister = (): void => {
+    this.wantRegistered = false;
     if (this.snapshot.registrationState === 'unregistered') {
       this.ignored('unregister', 'already unregistered');
       return;
@@ -436,12 +513,17 @@ export class SipCallService implements CallService {
       return;
     }
 
-    const target = `sip:${number}@${this.config.domain}`;
-    log.debug('INVITE', { target, iceServers: this.config.iceServers.length });
+    const config = this.config;
+    if (config === null) {
+      this.endCall('failed', { cause: 'no SIP credentials' });
+      return;
+    }
+    const target = `sip:${number}@${config.domain}`;
+    log.debug('INVITE', { target, iceServers: config.iceServers.length });
     try {
       this.session = ua.call(target, {
         mediaConstraints: { audio: true, video: false },
-        pcConfig: { iceServers: this.config.iceServers as RTCIceServer[] },
+        pcConfig: { iceServers: config.iceServers as RTCIceServer[] },
         eventHandlers: this.sessionHandlers(callId),
       });
     } catch (error) {
@@ -508,7 +590,7 @@ export class SipCallService implements CallService {
     try {
       session.answer({
         mediaConstraints: { audio: true, video: false },
-        pcConfig: { iceServers: this.config.iceServers as RTCIceServer[] },
+        pcConfig: { iceServers: (this.config?.iceServers ?? []) as RTCIceServer[] },
       });
     } catch (error) {
       this.endCall('failed', { cause: String(error) });
@@ -793,6 +875,7 @@ export class SipCallService implements CallService {
       { registrationState: s.registrationState, isMuted: false, isSpeaker: false, callState: 'ended', call },
       { reason, ...data },
     );
+    this.schedulePendingRestart();
   }
 
   /** A new call may start from `ended`; step through `idle` first so the move is legal. */
@@ -818,8 +901,8 @@ export class SipCallService implements CallService {
     this.emit();
   }
 
-  private uri(): string {
-    return `sip:${this.config.extension}@${this.config.domain}`;
+  private uri(config: SipConfig): string {
+    return `sip:${config.extension}@${config.domain}`;
   }
 
   /**
@@ -831,6 +914,30 @@ export class SipCallService implements CallService {
     const base = `sip:${this.contactUser}@${this.contactHost};transport=ws`;
     if (this.pushToken === null) return base;
     return `${base};pn-provider=fcm;pn-prid=${this.pushToken}`;
+  }
+
+  /**
+   * Replaces the user agent with one for the current credentials. From `registered`
+   * the state goes to `retrying` first, so both success and failure are legal moves.
+   */
+  private restartUa(): void {
+    const state = this.snapshot.registrationState;
+    this.stopUa();
+    if (state === 'failed' && !this.setRegistration('registering')) return;
+    if (state === 'registered' && !this.setRegistration('retrying')) return;
+    this.startUa();
+  }
+
+  /** Called after a call ends: applies credentials that arrived during it. */
+  private schedulePendingRestart(): void {
+    if (!this.restartAfterCall) return;
+    // Give the BYE (or 603) time to leave on the old user agent first.
+    setTimeout(() => {
+      if (!this.restartAfterCall || hangUpReason(this.snapshot) !== null) return;
+      this.restartAfterCall = false;
+      log.debug('call over; re-registering with the new credentials');
+      if (this.snapshot.registrationState !== 'unregistered') this.restartUa();
+    }, 3_000);
   }
 
   /** Stops and forgets the current user agent. Its later events are ignored. */

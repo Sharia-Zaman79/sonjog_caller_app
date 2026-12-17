@@ -49,6 +49,16 @@ export function readCallServiceMode(): CallServiceMode {
 }
 
 /**
+ * True in a debug build whose `.env.local` names a SIP extension. Then those test
+ * credentials stand in for a signed-in session. Always false in release builds.
+ */
+export function hasLocalSipConfig(): boolean {
+  if (!__DEV__) return false;
+  const extension = process.env.EXPO_PUBLIC_SIP_EXTENSION;
+  return extension !== undefined && extension.trim() !== '';
+}
+
+/**
  * Reads the local test configuration. Throws with a message naming what is missing,
  * because a misconfigured debug build should fail loudly on startup, not silently
  * fail to register.
