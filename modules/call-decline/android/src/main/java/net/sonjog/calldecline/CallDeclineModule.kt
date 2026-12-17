@@ -20,6 +20,11 @@ class CallDeclineModule : Module() {
       DeclineClient.setApiBaseUrl(context, url)
     }
 
+    /** Saves the access token (JWT) for declines, encrypted; null forgets it (signed out). */
+    Function("setAuthToken") { token: String? ->
+      AuthTokenStore.save(context, token)
+    }
+
     /** Declines a pushed call through the backend. Runs off the main thread. */
     AsyncFunction("decline") { callId: String ->
       DeclineClient.decline(context, callId)

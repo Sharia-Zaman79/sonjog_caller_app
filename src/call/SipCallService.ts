@@ -153,6 +153,11 @@ export class SipCallService implements CallService {
   private wantRegistered = false;
   /** New credentials arrived during a call; the user agent is replaced once it ends. */
   private restartAfterCall = false;
+  /**
+   * Awaited just before a call's media starts (dial, answer), so the call layer can
+   * refresh nearly expired TURN credentials first. Must not reject; should be quick.
+   */
+  private beforeCall: (() => Promise<void>) | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
   private readonly contactUser = JsSIP.Utils.createRandomToken(8);
   private readonly contactHost = `${JsSIP.Utils.createRandomToken(12)}.invalid`;
@@ -268,6 +273,11 @@ export class SipCallService implements CallService {
       return;
     }
     this.restartUa();
+  };
+
+  /** Sets the hook run before each call (see `beforeCall`). Only src/call/index.ts calls it. */
+  setBeforeCall = (hook: (() => Promise<void>) | null): void => {
+    this.beforeCall = hook;
   };
 
   /**
@@ -512,6 +522,8 @@ export class SipCallService implements CallService {
       this.endCall('failed', { cause: 'microphone permission denied' });
       return;
     }
+    await this.runBeforeCall();
+    if (!this.isCurrentCall(callId)) return;
 
     const config = this.config;
     if (config === null) {
@@ -586,6 +598,9 @@ export class SipCallService implements CallService {
       if (!session.isEnded()) session.terminate({ status_code: 500, reason_phrase: 'Microphone Unavailable' });
       return;
     }
+    await this.runBeforeCall();
+    // The caller may have given up while new TURN credentials were fetched.
+    if (!this.isCurrentCall(callId)) return;
     this.startCallAudio();
     try {
       session.answer({
@@ -926,6 +941,17 @@ export class SipCallService implements CallService {
     if (state === 'failed' && !this.setRegistration('registering')) return;
     if (state === 'registered' && !this.setRegistration('retrying')) return;
     this.startUa();
+  }
+
+  /** Runs the before-call hook. A failing hook never stops the call. */
+  private async runBeforeCall(): Promise<void> {
+    const hook = this.beforeCall;
+    if (hook === null) return;
+    try {
+      await hook();
+    } catch (error) {
+      log.debug('before-call hook failed; calling anyway', { error: String(error) });
+    }
   }
 
   /** Called after a call ends: applies credentials that arrived during it. */

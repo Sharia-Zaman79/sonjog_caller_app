@@ -13,10 +13,11 @@
  *
  * No screen changes either way. Screens only ever see the CallService interface.
  */
-import { setDeclineApiBaseUrl } from '../../modules/call-decline';
+import { setDeclineApiBaseUrl, setDeclineAuthToken } from '../../modules/call-decline';
 import { readApiBaseUrl } from '../lib/backendConfig';
 import { createLogger } from '../lib/logger';
 import { sessionStore } from '../session';
+import { ensureFreshTurn, startSessionUpkeep } from '../session/upkeep';
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
@@ -36,6 +37,8 @@ function followSession(sip: SipCallService): void {
   // Read once: a misconfigured .env.local fails loudly at startup, as before.
   const local: SipConfig | null = hasLocalSipConfig() ? readLocalSipConfig() : null;
   let source: 'session' | 'local' | 'none' | null = null;
+  /** The JWT last handed to the native decline module; written only when it changes. */
+  let declineToken: string | null | undefined;
 
   const apply = (): void => {
     const state = sessionStore.getSnapshot();
@@ -45,11 +48,20 @@ function followSession(sip: SipCallService): void {
     if (next !== source) log.debug(`SIP credentials from: ${next}`);
     source = next;
     sip.setConfig(signedIn ? state.session.device.sip : local);
+    // A lock-screen Decline with the app closed sends this JWT natively (developer's ask).
+    const token = signedIn ? state.session.accessToken : null;
+    if (token !== declineToken) {
+      declineToken = token;
+      setDeclineAuthToken(token);
+    }
   };
 
   sessionStore.subscribe(apply);
   apply();
   void sessionStore.load();
+  // Token and device refresh on cold start and foreground; new TURN before a stale call.
+  startSessionUpkeep();
+  sip.setBeforeCall(ensureFreshTurn);
 }
 
 function createCallLayer(): { service: CallService; simulator: CallSimulator | null } {

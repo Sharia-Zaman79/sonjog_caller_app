@@ -13,13 +13,14 @@ import org.json.JSONObject
  * Tells Sonjog's backend that the user declined a pushed call, so the caller stops
  * ringing at once (SIP 603) instead of after the 25 s push timeout.
  *
- * `POST {apiBaseUrl}/portal/calls/decline` with `{call_id, push_token}`. Before sign-in
- * exists, the backend authorises the request by checking that the FCM token belongs to
- * the called account. Used by the app (through CallDeclineModule) and, when the app is
- * not running, by CallDeclineReceiver.
+ * `POST {apiBaseUrl}/portal/calls/decline` with `{call_id, push_token}`, plus
+ * `Authorization: Bearer <JWT>` when signed in, as the backend developer asked. Without
+ * a JWT the backend checks that the push token belongs to the called account. Used by
+ * the app (through CallDeclineModule) and, when the app is not running, by
+ * CallDeclineReceiver.
  *
- * The API address is saved by the app at start-up (setApiBaseUrl), because a declined
- * call can arrive while the app is not running and has no config of its own.
+ * The API address and the JWT are saved by the app (setApiBaseUrl, AuthTokenStore),
+ * because a declined call can arrive while the app is not running and has no config.
  */
 object DeclineClient {
   private const val TAG = "CallDecline"
@@ -39,7 +40,7 @@ object DeclineClient {
   }
 
   /**
-   * Sends the decline. Blocks for up to about 15 s, so never call it on the main thread.
+   * Sends the decline. Blocks for up to about 25 s, so never call it on the main thread.
    * Returns the backend's `status` ("declined_suspended", "declined_ringing", "not_found"),
    * or null when the request could not be made or was refused.
    */
@@ -49,21 +50,39 @@ object DeclineClient {
       Log.w(TAG, "no API address saved (has the app been opened since install?)")
       return null
     }
-    val token =
+    val pushToken =
       try {
         Tasks.await(FirebaseMessaging.getInstance().token, TOKEN_TIMEOUT_S, TimeUnit.SECONDS)
       } catch (error: Exception) {
         Log.w(TAG, "no push token: ${error.javaClass.simpleName}")
         return null
       }
-    val body = JSONObject().put("call_id", callId).put("push_token", token).toString()
-    val connection = URL("$base/portal/calls/decline").openConnection() as HttpURLConnection
+    val url = "$base/portal/calls/decline"
+    val body = JSONObject().put("call_id", callId).put("push_token", pushToken).toString()
+    val bearer = AuthTokenStore.read(context)
+
+    var result = post(url, body, bearer, callId) ?: return null
+    if (bearer != null && (result.code == 401 || result.code == 403)) {
+      // The token was refused (expired, or revoked). The decline still matters to the
+      // caller, and the backend accepts the push token alone.
+      Log.d(TAG, "token refused; retrying with the push token only")
+      result = post(url, body, null, callId) ?: return null
+    }
+    return if (result.code in 200..299) result.status else null
+  }
+
+  private class Result(val code: Int, val status: String?)
+
+  /** One POST. Returns null when no response arrived. Logs the outcome, never a token. */
+  private fun post(url: String, body: String, bearer: String?, callId: String): Result? {
+    val connection = URL(url).openConnection() as HttpURLConnection
     return try {
       connection.requestMethod = "POST"
       connection.connectTimeout = HTTP_TIMEOUT_MS
       connection.readTimeout = HTTP_TIMEOUT_MS
       connection.doOutput = true
       connection.setRequestProperty("Content-Type", "application/json")
+      if (bearer != null) connection.setRequestProperty("Authorization", "Bearer $bearer")
       connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
       val code = connection.responseCode
       val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -72,9 +91,9 @@ object DeclineClient {
       val status = json?.optString("status")
       // On a refusal the backend explains itself in `detail` (FastAPI). Server text, no secrets.
       val detail = if (code in 200..299) "" else " detail=${json?.opt("detail") ?: text.take(200)}"
-      // The call id is not secret; the token is never logged.
-      Log.d(TAG, "decline call=$callId http=$code status=$status$detail")
-      if (code in 200..299) status else null
+      // The call id is not secret; the tokens are never logged, only whether a JWT was sent.
+      Log.d(TAG, "decline call=$callId auth=${bearer != null} http=$code status=$status$detail")
+      Result(code, status)
     } catch (error: Exception) {
       Log.w(TAG, "decline request failed: ${error.javaClass.simpleName}")
       null

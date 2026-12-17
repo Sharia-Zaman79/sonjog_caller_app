@@ -9,6 +9,8 @@ import { requireOptionalNativeModule } from 'expo';
 
 interface CallDeclineNative {
   setApiBaseUrl(url: string): void;
+  /** Absent in builds made before it existed; see setDeclineAuthToken. */
+  setAuthToken?(token: string | null): void;
   decline(callId: string): Promise<string | null>;
 }
 
@@ -17,6 +19,14 @@ const native = requireOptionalNativeModule<CallDeclineNative>('CallDecline');
 /** Saves the backend address for declines sent while the app is not running. https only. */
 export function setDeclineApiBaseUrl(url: string): void {
   native?.setApiBaseUrl(url);
+}
+
+/**
+ * Saves the signed-in user's access token for declines (sent as Bearer), encrypted
+ * natively; `null` forgets it. Without it, declines go out with the push token alone.
+ */
+export function setDeclineAuthToken(token: string | null): void {
+  native?.setAuthToken?.(token);
 }
 
 /**
