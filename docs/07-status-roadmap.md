@@ -160,6 +160,10 @@ In rough order. Dates are not committed.
      - Without location, calls are blocked with a message.
      - Outside Bangladesh, the app shows a message and stops receiving calls.
    - The check runs on the phone against a bundled Bangladesh boundary.
+     **Done 2026-12-23:** `src/geo/insideBangladesh.ts` with unit tests (towns, rivers,
+     islands, border towns, neighbouring cities). The boundary is generated from
+     Natural Earth by `tools/geo/build-bangladesh-boundary.mjs`. Border tolerance is
+     1 km until it is decided. Not yet used by the app.
    - Each call's location is sent to the backend with the call's SIP Call-ID:
      - outgoing: when the call starts
      - incoming: on Answer, after the location check

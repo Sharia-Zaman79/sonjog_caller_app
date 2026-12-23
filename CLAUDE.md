@@ -317,9 +317,10 @@ reason.
     evidence.
 11. **Never hand-edit `AndroidManifest.xml`, Gradle files or the `android/` folder.**
     Prebuild regenerates them. Native config goes through config plugins in `app.json`.
-12. **Unit tests cover only `src/call/transitions.ts`**, the pure call-layer rules. Do not
-    add tests for hooks, screens or UI without asking. Jest's `testMatch` in
-    `package.json` is pinned to that one file on purpose. Run with `npm test`.
+12. **Unit tests cover only pure rules:** `src/call/transitions.ts` (call layer) and
+    `src/geo/insideBangladesh.ts` (Bangladesh boundary check, added with approval on
+    2026-12-23). Do not add tests for hooks, screens or UI without asking. Jest's
+    `testMatch` in `package.json` lists those files on purpose. Run with `npm test`.
 13. **Simulator controls never ship.** Demo-only actions (simulate incoming, scripted
     outcomes) live on `CallSimulator`, not `CallService`. `callSimulator` in
     `src/call/index.ts` is `null` whenever the real service is used, and every screen

@@ -48,7 +48,8 @@
   "jest": {
     "preset": "jest-expo",
     "testMatch": [
-      "<rootDir>/src/call/transitions.test.ts"
+      "<rootDir>/src/call/transitions.test.ts",
+      "<rootDir>/src/geo/insideBangladesh.test.ts"
     ]
   }
 }
