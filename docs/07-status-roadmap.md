@@ -167,7 +167,14 @@ In rough order. Dates are not committed.
      **Done 2026-12-24:** `expo-location` (foreground only; background location is
      blocked in `app.json`). Location permission is asked with the call permissions when
      the dial pad opens. Debug builds log the check; on the Redmi it reported inside
-     Bangladesh, 100 m accuracy, not mocked. Not enforced yet: calls are not blocked.
+     Bangladesh, 100 m accuracy, not mocked.
+     **Done 2026-12-24 (outgoing):** the dial pad checks the location before every call
+     (`src/geo/locationGate.ts`) and explains any problem with a fix button
+     (`src/ui/locationAlert.ts`). Tested on the Redmi: normal call; location turned off,
+     then "Turn on" turns it on and the call goes by itself; permission removed in
+     Settings, then "Open settings" and the next Call works. Not tested on a phone:
+     outside Bangladesh (a fake GPS is reported as `mocked`; the boundary is covered by
+     unit tests). **Incoming calls are not checked yet.**
    - Each call's location is sent to the backend with the call's SIP Call-ID:
      - outgoing: when the call starts
      - incoming: on Answer, after the location check

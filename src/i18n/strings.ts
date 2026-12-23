@@ -11,6 +11,7 @@
  */
 import type { ApiErrorKind } from '../api/ApiClient';
 import type { CallEndReason, RegistrationState, RemoteEndReason } from '../call/types';
+import type { LocationProblem } from '../geo/locationGate';
 import type { ReadinessItemId } from '../lib/callReadiness';
 
 /** A scripted outcome in the demo tool: a remote end reason, or a normal connected call. */
@@ -133,6 +134,49 @@ export const strings = {
     noAnswer: 'Missed call',
     cancelled: 'Missed call',
   } satisfies Partial<Record<CallEndReason, string>>,
+
+  /**
+   * Why a call cannot go ahead under the Bangladesh-only rule (src/geo/locationGate.ts).
+   * `action` is the button that fixes it; null when nothing in the phone can.
+   */
+  location: {
+    checking: 'Checking your location…',
+    cancel: 'Cancel',
+    ok: 'OK',
+    problems: {
+      permissionDenied: {
+        title: 'Location needed',
+        message: 'Sonjog Call works only in Bangladesh, so it needs your location to make or answer calls.',
+        action: 'Allow',
+      },
+      permissionBlocked: {
+        title: 'Location needed',
+        message:
+          'Sonjog Call works only in Bangladesh, so it needs your location to make or answer calls. Allow location for Sonjog Call in Settings, then try again.',
+        action: 'Open settings',
+      },
+      serviceOff: {
+        title: 'Turn on location',
+        message: 'Turn on your phone’s location to make or answer calls.',
+        action: 'Turn on',
+      },
+      noFix: {
+        title: 'Location not found',
+        message: 'Your phone could not find your location. Move near a window or outdoors, then try again.',
+        action: 'Try again',
+      },
+      mocked: {
+        title: 'Location not accepted',
+        message: 'A fake-location app is active. Turn it off to make or answer calls.',
+        action: null,
+      },
+      outsideBangladesh: {
+        title: 'Outside Bangladesh',
+        message: 'You are outside Bangladesh. Sonjog Call can be used only in Bangladesh.',
+        action: null,
+      },
+    } satisfies Record<LocationProblem, { title: string; message: string; action: string | null }>,
+  },
 
   /**
    * Call settings: the phone settings an incoming call depends on. Plain words for

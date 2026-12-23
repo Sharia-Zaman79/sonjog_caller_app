@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCallService } from '../src/call/CallServiceProvider';
 import { canDial } from '../src/call/transitions';
+import { checkLocationForCall } from '../src/geo/locationGate';
 import { strings } from '../src/i18n/strings';
 import { filterDialInput } from '../src/lib/dialInput';
 import { ensureCallPermissions } from '../src/lib/permissions';
@@ -20,6 +21,7 @@ import { useCallReadiness } from '../src/lib/callReadiness';
 import { useSession } from '../src/session/useSession';
 import { DemoPanel } from '../src/ui/DemoPanel';
 import { DialKey } from '../src/ui/DialKey';
+import { showLocationProblem } from '../src/ui/locationAlert';
 import { RegistrationIndicator } from '../src/ui/RegistrationIndicator';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
 
@@ -104,8 +106,29 @@ function DialPadScreen() {
   const deleteLast = () => setNumber((n) => n.slice(0, -1));
   const clearAll = () => setNumber('');
 
+  // Calls work only inside Bangladesh: check the location before dialling
+  // (src/geo/locationGate.ts). Usually instant; while it runs, Call is disabled.
+  const [checkingLocation, setCheckingLocation] = useState(false);
+  const checkingRef = useRef(false);
+  const placeCall = useCallback(
+    async (target: string) => {
+      if (checkingRef.current) return;
+      checkingRef.current = true;
+      setCheckingLocation(true);
+      try {
+        const result = await checkLocationForCall();
+        if (result.ok) actions.dial(target);
+        else showLocationProblem(result.problem, () => void placeCall(target));
+      } finally {
+        checkingRef.current = false;
+        setCheckingLocation(false);
+      }
+    },
+    [actions],
+  );
+
   const isEmpty = number.length === 0;
-  const callEnabled = !isEmpty && canDial(callService);
+  const callEnabled = !isEmpty && !checkingLocation && canDial(callService);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -149,6 +172,11 @@ function DialPadScreen() {
                 {number}
               </Text>
             )}
+            {checkingLocation && (
+              <Text style={styles.checking} accessibilityLiveRegion="polite">
+                {strings.location.checking}
+              </Text>
+            )}
           </View>
 
           <View style={styles.keypad}>
@@ -179,7 +207,7 @@ function DialPadScreen() {
                 pressedColor={colors.callGreenPressed}
                 accessibilityLabel={strings.dialPad.callButton}
                 disabled={!callEnabled}
-                onPress={() => actions.dial(number)}
+                onPress={() => void placeCall(number)}
               />
             </View>
             <View style={[styles.actionCell, { width: keySize }]}>
@@ -262,6 +290,12 @@ const styles = StyleSheet.create({
   placeholder: {
     ...typography.numberPlaceholder,
     color: colors.textMuted,
+  },
+  checking: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    position: 'absolute',
+    bottom: 0,
   },
   keypad: {
     gap: sizes.dialKeyGapY,
