@@ -21,10 +21,10 @@ Read these in order:
 | File | Contents |
 |---|---|
 | [docs/01-overview.md](docs/01-overview.md) | The product, the server side, and how the parts talk to each other |
-| docs/02-setup.md *(to be written)* | Setting up a Windows PC and a phone from zero |
+| [docs/02-setup.md](docs/02-setup.md) | Setting up a Windows PC and a phone from zero |
 | docs/03-code-guide.md *(to be written)* | Folder by folder: what each part of the code does |
 | docs/04-flows.md *(to be written)* | Sign-in, outgoing call, incoming call, decline and sign-out, step by step |
-| docs/05-build-release.md *(to be written)* | Debug and release builds, APKs, signing |
+| [docs/05-build-release.md](docs/05-build-release.md) | Debug and release builds, APKs, signing |
 | docs/06-troubleshooting.md *(to be written)* | Problems already met and how they were solved |
 | [docs/07-status-roadmap.md](docs/07-status-roadmap.md) | Current status, known problems, plans |
 | docs/08-decisions.md *(to be written)* | Important decisions and why they were made |
@@ -48,7 +48,7 @@ Read these in order:
 
 ## Quick start
 
-Full instructions will be in docs/02-setup.md. In short, with the Android SDK installed
+Full instructions are in [docs/02-setup.md](docs/02-setup.md). In short, with the Android SDK installed
 and a phone connected over USB with USB debugging on:
 
 ```sh
