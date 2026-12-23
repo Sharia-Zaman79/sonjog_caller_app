@@ -163,7 +163,11 @@ In rough order. Dates are not committed.
      **Done 2026-12-23:** `src/geo/insideBangladesh.ts` with unit tests (towns, rivers,
      islands, border towns, neighbouring cities). The boundary is generated from
      Natural Earth by `tools/geo/build-bangladesh-boundary.mjs`. Border tolerance is
-     1 km until it is decided. Not yet used by the app.
+     1 km until it is decided.
+     **Done 2026-12-24:** `expo-location` (foreground only; background location is
+     blocked in `app.json`). Location permission is asked with the call permissions when
+     the dial pad opens. Debug builds log the check; on the Redmi it reported inside
+     Bangladesh, 100 m accuracy, not mocked. Not enforced yet: calls are not blocked.
    - Each call's location is sent to the backend with the call's SIP Call-ID:
      - outgoing: when the call starts
      - incoming: on Answer, after the location check

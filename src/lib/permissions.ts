@@ -9,6 +9,7 @@
  */
 import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 
+import { ensureLocationPermission, logLocationCheck } from '../geo/location';
 import { createLogger } from './logger';
 
 const log = createLogger('Permissions');
@@ -85,6 +86,9 @@ export function ensureBluetoothPermission(): Promise<boolean> {
  */
 export async function ensureCallPermissions(): Promise<void> {
   await ensureMicrophonePermission();
+  // The Bangladesh-only rule needs the location (src/geo/location.ts). Not enforced yet:
+  // for now debug builds only log the check.
+  if (await ensureLocationPermission()) void logLocationCheck();
   await ensureNotificationPermission();
   await ensureBluetoothPermission();
 }
