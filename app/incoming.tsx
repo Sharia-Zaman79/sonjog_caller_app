@@ -38,11 +38,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallService } from '../src/call/CallServiceProvider';
 import { ringer } from '../src/call/ringer';
 import type { Call, CallEndReason } from '../src/call/types';
+import { checkLocationForCall } from '../src/geo/locationGate';
 import { strings } from '../src/i18n/strings';
 import { createLogger } from '../src/lib/logger';
 import { filterDialInput } from '../src/lib/dialInput';
 import { colors, sizes, spacing, typography } from '../src/theme/theme';
 import { KeepScreenOn } from '../src/ui/KeepScreenOn';
+import { showLocationProblem } from '../src/ui/locationAlert';
 import { RoundActionButton } from '../src/ui/RoundActionButton';
 import { ENDED_DISPLAY_MS } from '../src/ui/timings';
 
@@ -100,6 +102,8 @@ export default function IncomingScreen() {
   /** Latest values, for timers that fire after the render that set them. */
   const latest = useRef({ ours, callState, registrationState });
   latest.current = { ours, callState, registrationState };
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   /** Release our ended call, if the service is still holding it. */
   const clearOursIfEnded = useCallback(() => {
@@ -217,7 +221,27 @@ export default function IncomingScreen() {
     return () => sub.remove();
   }, [phase.kind, clearOursIfEnded, leave]);
 
-  const accept = () => {
+  // Calls work only inside Bangladesh: check the location before answering
+  // (src/geo/locationGate.ts). The phone keeps ringing while the check runs and while a
+  // problem is explained, so the user can fix it and still answer.
+  const [checkingLocation, setCheckingLocation] = useState(false);
+  const checkingRef = useRef(false);
+  const accept = async (): Promise<void> => {
+    if (checkingRef.current || phaseRef.current.kind !== 'ringing') return;
+    checkingRef.current = true;
+    setCheckingLocation(true);
+    try {
+      const result = await checkLocationForCall();
+      // The call may have ended, or been declined, while the location was checked.
+      if (phaseRef.current.kind !== 'ringing') return;
+      if (!result.ok) {
+        showLocationProblem(result.problem, () => void accept());
+        return;
+      }
+    } finally {
+      checkingRef.current = false;
+      setCheckingLocation(false);
+    }
     ringer.stop();
     log.debug('accept', { callInService: ours !== null });
     setPhase({ kind: 'answering' });
@@ -241,7 +265,9 @@ export default function IncomingScreen() {
       ? phase.message
       : phase.kind === 'answering'
         ? strings.incoming.answering
-        : strings.incoming.ringing;
+        : checkingLocation
+          ? strings.location.checking
+          : strings.incoming.ringing;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -292,7 +318,8 @@ export default function IncomingScreen() {
             color={colors.callGreen}
             pressedColor={colors.callGreenPressed}
             accessibilityLabel={strings.incoming.accept}
-            onPress={accept}
+            disabled={checkingLocation}
+            onPress={() => void accept()}
           />
           <Text style={styles.actionLabel}>{strings.incoming.accept}</Text>
         </View>

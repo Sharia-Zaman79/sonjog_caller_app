@@ -14,10 +14,12 @@
  */
 import { setDeclineApiBaseUrl, setDeclineAuthToken } from '../../modules/call-decline';
 import { apiClient, isApiError } from '../api';
+import { checkLocationForCall } from '../geo/locationGate';
 import { readApiBaseUrl } from '../lib/backendConfig';
 import { createLogger } from '../lib/logger';
 import { sessionStore } from '../session';
 import { ensureFreshTurn, startSessionUpkeep } from '../session/upkeep';
+import { showLocationProblem } from '../ui/locationAlert';
 import type { CallService, CallSimulator } from './CallService';
 import { FakeCallService } from './FakeCallService';
 import { SipCallService } from './SipCallService';
@@ -64,6 +66,14 @@ function followSession(sip: SipCallService): void {
   // Token and device refresh on cold start and foreground; new TURN before a stale call.
   startSessionUpkeep();
   sip.setBeforeCall(ensureFreshTurn);
+  // Bangladesh-only rule for incoming calls, wherever Answer was tapped. The in-app
+  // incoming screen checks first and explains; this also covers the lock screen and the
+  // system call screen, where the app explains afterwards (src/geo/locationGate.ts).
+  sip.setAnswerGate(async () => {
+    const result = await checkLocationForCall();
+    if (!result.ok) showLocationProblem(result.problem, () => {});
+    return result.ok;
+  });
 
   // The PBX rejected the SIP password (JsSIP already stopped after the second 401).
   // Fetch the device once, at most once a minute: if an admin reset the password, the

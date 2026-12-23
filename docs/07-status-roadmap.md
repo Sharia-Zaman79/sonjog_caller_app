@@ -174,7 +174,15 @@ In rough order. Dates are not committed.
      then "Turn on" turns it on and the call goes by itself; permission removed in
      Settings, then "Open settings" and the next Call works. Not tested on a phone:
      outside Bangladesh (a fake GPS is reported as `mocked`; the boundary is covered by
-     unit tests). **Incoming calls are not checked yet.**
+     unit tests).
+     **Done 2026-12-24 (incoming):** the location is checked before answering, wherever
+     Answer is tapped. The in-app incoming screen checks first and keeps ringing while a
+     problem is explained. Answers from the system call screen or lock screen are checked
+     by an answer gate in `SipCallService`; if it fails, the call is refused with
+     `480 Location Required`. Tested on the Redmi with the browser softphone as caller:
+     app open with location off (fixed, then answered by itself); system UI with location
+     on (connects) and off (refused with 480). Not tested yet: a killed app woken by push
+     (same code path; test on a release build).
    - Each call's location is sent to the backend with the call's SIP Call-ID:
      - outgoing: when the call starts
      - incoming: on Answer, after the location check

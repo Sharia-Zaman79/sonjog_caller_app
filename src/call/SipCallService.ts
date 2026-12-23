@@ -158,6 +158,11 @@ export class SipCallService implements CallService {
    * refresh nearly expired TURN credentials first. Must not reject; should be quick.
    */
   private beforeCall: (() => Promise<void>) | null = null;
+  /**
+   * Asked before an incoming call is answered, wherever Answer was tapped (in the app or
+   * in the system UI). False refuses the call. Used for the Bangladesh-only rule.
+   */
+  private answerGate: (() => Promise<boolean>) | null = null;
   /** Told when the PBX rejects the SIP credentials, so the call layer can check for new ones. */
   private onCredentialsRejected: (() => void) | null = null;
   /** Random user and host for our Contact URI, kept for the life of the service. */
@@ -275,6 +280,11 @@ export class SipCallService implements CallService {
       return;
     }
     this.restartUa();
+  };
+
+  /** Sets the gate asked before answering (see `answerGate`). Only src/call/index.ts calls it. */
+  setAnswerGate = (gate: (() => Promise<boolean>) | null): void => {
+    this.answerGate = gate;
   };
 
   /** Sets the hook run before each call (see `beforeCall`). Only src/call/index.ts calls it. */
@@ -603,6 +613,14 @@ export class SipCallService implements CallService {
     if (!microphoneAllowed) {
       this.endCall('failed', { cause: 'microphone permission denied' });
       if (!session.isEnded()) session.terminate({ status_code: 500, reason_phrase: 'Microphone Unavailable' });
+      return;
+    }
+    const answerAllowed = await this.runAnswerGate();
+    // The caller may have given up while the location was checked.
+    if (!this.isCurrentCall(callId)) return;
+    if (!answerAllowed) {
+      this.endCall('failed', { cause: 'answer refused by the location check' });
+      if (!session.isEnded()) session.terminate({ status_code: 480, reason_phrase: 'Location Required' });
       return;
     }
     await this.runBeforeCall();
@@ -955,6 +973,18 @@ export class SipCallService implements CallService {
   }
 
   /** Runs the before-call hook. A failing hook never stops the call. */
+  /** True when there is no gate. A gate that throws refuses the call. */
+  private async runAnswerGate(): Promise<boolean> {
+    const gate = this.answerGate;
+    if (gate === null) return true;
+    try {
+      return await gate();
+    } catch (error) {
+      log.debug('answer gate failed', { error: String(error) });
+      return false;
+    }
+  }
+
   private async runBeforeCall(): Promise<void> {
     const hook = this.beforeCall;
     if (hook === null) return;
